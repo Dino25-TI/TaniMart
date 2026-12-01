@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Daftar Akun Baru | TaniMart</title>
 <link rel="icon" href="{{ asset('favicon.svg') }}" type="image/svg+xml">
-<meta name="description" content="TaniMart — Marketplace pertanian modern. Temukan bibit, pupuk, alat berkebun, dan konsultasi AI untuk petani Indonesia.">
+<meta name="description" content="TaniMart â€” Marketplace pertanian modern. Temukan bibit, pupuk, alat berkebun, dan konsultasi AI untuk petani Indonesia.">
 <meta name="theme-color" content="#34754a">
     <link rel="stylesheet" href="{{ asset('css/tanimart.css') }}">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
@@ -278,28 +278,9 @@
             <form action="{{ url('/register') }}" method="POST">
                 @csrf
 
-                {{-- Pilih Peran / Role --}}
-                <div class="form-group">
-                    <label class="form-label">Daftar Sebagai:</label>
-                    <div class="role-grid">
-                        <label class="role-option">
-                            <input type="radio" name="role" value="user" {{ old('role', 'user') === 'user' ? 'checked' : '' }}>
-                            <div class="role-box">
-                                <i class="fa-solid fa-seedling"></i>
-                                <span>Pengguna / Pembeli</span>
-                                <small>Belanja produk tani</small>
-                            </div>
-                        </label>
-
-                        <label class="role-option">
-                            <input type="radio" name="role" value="admin" {{ old('role') === 'admin' ? 'checked' : '' }}>
-                            <div class="role-box">
-                                <i class="fa-solid fa-shield-halved"></i>
-                                <span>Administrator</span>
-                                <small>Kelola toko & data</small>
-                            </div>
-                        </label>
-                    </div>
+                <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 12px; padding: 0.75rem 1rem; margin-bottom: 1.25rem; font-size: 0.85rem; color: #166534; display: flex; align-items: center; gap: 8px;">
+                    <i class="fa-solid fa-seedling"></i>
+                    <span>Dengan mendaftar, kamu bisa langsung <strong>berbelanja</strong> maupun <strong>berjualan produk tani</strong>.</span>
                 </div>
 
                 {{-- Nama Lengkap --}}

@@ -138,6 +138,10 @@ class OrderController extends Controller
             return back()->with('error', 'Penilaian hanya bisa diberikan setelah pesanan selesai.');
         }
 
+        if ($item->rating !== null) {
+            return back()->with('error', 'Anda sudah memberikan penilaian untuk produk ini.');
+        }
+
         $validated = $request->validate([
             'rating' => 'required|integer|min:1|max:5',
             'review' => 'nullable|string|max:1000',
@@ -230,5 +234,22 @@ class OrderController extends Controller
         }, 3);
 
         return back()->with($result[0], $result[1]);
+    }
+
+    /**
+     * Cetak Bukti Transaksi / Invoice Pesanan.
+     */
+    public function invoice(Order $order)
+    {
+        $isBuyer = ((int) $order->user_id === (int) auth()->id());
+        $isSeller = $order->items()->where('seller_id', auth()->id())->exists();
+
+        if (!$isBuyer && !$isSeller && !auth()->user()->isAdmin()) {
+            abort(403, 'Akses ditolak.');
+        }
+
+        $order->load(['user', 'items.product', 'items.seller']);
+
+        return view('pesanan.invoice', compact('order'));
     }
 }

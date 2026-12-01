@@ -56,6 +56,32 @@ class Product extends Model
     }
 
     /**
+     * Ulasan pembeli yang sudah memiliki rating.
+     */
+    public function reviews()
+    {
+        return $this->hasMany(OrderItem::class, 'product_id')
+            ->whereNotNull('rating');
+    }
+
+    /**
+     * Rata-rata bintang penilaian produk (0 jika belum ada ulasan).
+     */
+    public function getAvgRatingAttribute(): float
+    {
+        $avg = $this->reviews()->avg('rating');
+        return $avg ? round((float) $avg, 1) : 0.0;
+    }
+
+    /**
+     * Total ulasan produk.
+     */
+    public function getTotalReviewsAttribute(): int
+    {
+        return (int) $this->reviews()->count();
+    }
+
+    /**
      * Produk yang tersimpan di keranjang.
      */
     public function cartItems()
