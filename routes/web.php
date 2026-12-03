@@ -1,8 +1,9 @@
+
 <?php
 
 use Illuminate\Support\Facades\Route;
 use Illuminate\Http\Request;
-
+use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\CancellationController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\AdminController;
@@ -171,47 +172,40 @@ Route::middleware('auth')->group(function () {
     ])->name('chat.store');
 
 
-    // PROFIL
+    // ===================================
+    // PROFIL PENGGUNA - REDESIGN STITCH
+    // ===================================
 
-    Route::get('/profil', function () {
+    // Menampilkan halaman profil dan statistik akun
+    Route::get('/profil', [
+        ProfileController::class, 'show'
+    ])->name('profil');
 
-        return view('auth.profil', [
-            'user' => auth()->user()
-        ]);
+    // Menyimpan nama, nomor telepon, bio, dan lokasi
+    Route::post('/profil', [
+        ProfileController::class, 'update'
+    ])->name('profil.update');
 
-    })->name('profil');
+    // Memperbarui password pengguna
+    Route::post('/profil/password', [
+        ProfileController::class, 'updatePassword'
+    ])->middleware('throttle:5,1')
+      ->name('profil.password.update');
 
-    Route::post('/profil', function (Request $request) {
+    // Mengunggah atau mengganti foto profil
+    Route::post('/profil/foto', [
+        ProfileController::class, 'updateAvatar'
+    ])->name('profil.avatar.update');
 
-        $validated = $request->validate([
-            'name' => 'required|string|max:100',
-            'phone' => 'nullable|string|max:20',
-            'password' => 'nullable|string|min:6|confirmed',
-        ]);
-
-        $user = auth()->user();
-
-        $user->name = $validated['name'];
-
-        if (isset($validated['phone'])) {
-            $user->phone = $validated['phone'];
-        }
-
-        if (!empty($validated['password'])) {
-            $user->password = bcrypt($validated['password']);
-        }
-
-        $user->save();
-
-        return back()->with(
-            'success',
-            'Profil Anda berhasil diperbarui!'
-        );
-
-    })->name('profil.update');
+    // Menghapus foto profil
+    Route::delete('/profil/foto', [
+        ProfileController::class, 'removeAvatar'
+    ])->name('profil.avatar.remove');
 
 
+    // ===================================
     // PESANAN PEMBELI
+    // ===================================
 
     Route::get('/pesanan-saya', [
         OrderController::class, 'myOrders'
@@ -222,7 +216,9 @@ Route::middleware('auth')->group(function () {
     )->name('pesanan.riwayat');
 
 
+    // ===================================
     // AKSI PEMBELI
+    // ===================================
 
     Route::post('/pesanan/{order}/bayar', [
         OrderController::class, 'pay'
@@ -245,7 +241,9 @@ Route::middleware('auth')->group(function () {
     ])->name('pesanan.review');
 
 
+    // ===================================
     // AKSI PENJUAL
+    // ===================================
 
     Route::get('/pesanan-masuk', [
         OrderController::class, 'sellerOrders'
@@ -260,7 +258,9 @@ Route::middleware('auth')->group(function () {
     ])->name('pesanan.ship');
 
 
+    // ===================================
     // CHECKOUT DATABASE
+    // ===================================
 
     Route::get('/checkout', [
         CheckoutController::class, 'index'
