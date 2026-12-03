@@ -31,6 +31,8 @@ class ProductController extends Controller
     public function storeFront(User $user)
     {
         $products = $user->products()
+            ->withAvg('reviews', 'rating')
+            ->withCount('reviews')
             ->notArchived()
             ->where('status', 'tersedia')
             ->latest()

@@ -48,24 +48,6 @@
             font-family: inherit;
         }
 
-        /* NAVBAR: IKUTI NAVBAR LARAVEL ASLI */
-
-        .tm-orders-stitch .tm-navbar-wrapper {
-            background: #effdf1 !important;
-            border-bottom: 1px solid #dcebe0;
-            box-shadow: 0 2px 12px rgba(0, 55, 30, .04);
-        }
-
-        .tm-orders-stitch .tm-navbar {
-            max-width: 1510px;
-        }
-
-        .tm-orders-stitch .tm-nav-sell {
-            background: var(--os-primary);
-            color: #fff !important;
-            border-radius: 999px;
-        }
-
         /* CONTAINER */
 
         .os-container {
@@ -1693,6 +1675,17 @@
                                     <i class="fa-regular fa-eye"></i>
                                     Rincian
                                 </button>
+
+                                <!-- CETAK INVOICE -->
+
+                                <a
+                                    href="{{ route('pesanan.invoice', $order->id) }}"
+                                    class="os-btn"
+                                    title="Lihat &amp; Cetak Invoice Pesanan"
+                                >
+                                    <i class="fa-solid fa-file-invoice"></i>
+                                    Invoice
+                                </a>
 
                                 <!-- CHAT PENJUAL -->
 

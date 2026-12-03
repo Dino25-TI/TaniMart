@@ -873,6 +873,15 @@
                                 Pesanan Dibatalkan
                             </span>
                         @endif
+
+                        <a
+                            href="{{ route('pesanan.invoice', $order->id) }}"
+                            class="btn btn-secondary"
+                            style="font-size:.82rem; padding:.45rem .9rem; text-decoration:none; border-radius:10px;"
+                            title="Lihat &amp; Cetak Invoice"
+                        >
+                            <i class="fa-solid fa-file-invoice"></i> Invoice
+                        </a>
                     </div>
                 </div>
             </div>

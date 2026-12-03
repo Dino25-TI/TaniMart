@@ -1,9 +1,24 @@
-﻿
 @php
-    // Keranjang berbasis database per akun.
-    $cartTotalQty = auth()->check()
-        ? \App\Models\CartItem::where('user_id', auth()->id())->sum('quantity')
-        : 0;
+    $cartTotalQty = 0;
+    $unreadChatCount = 0;
+    $buyerActiveOrderCount = 0;
+    $sellerActionCount = 0;
+    $isSellerUser = false;
+
+    if (auth()->check()) {
+        $uid = auth()->id();
+        $cartTotalQty = (int) \App\Models\CartItem::where('user_id', $uid)->sum('quantity');
+        $unreadChatCount = (int) auth()->user()->unreadMessagesCount();
+        $buyerActiveOrderCount = (int) \App\Models\Order::where('user_id', $uid)
+            ->whereIn('status', ['belum_bayar', 'pending', 'dikirim'])
+            ->count();
+        $isSellerUser = auth()->user()->products()->exists();
+        if ($isSellerUser) {
+            $sellerActionCount = (int) \App\Models\Order::whereHas('items', fn ($q) => $q->where('seller_id', $uid))
+                ->whereIn('status', ['dikemas', 'diproses'])
+                ->count();
+        }
+    }
 
     // Filter navbar mengikuti pilihan aktif hanya di beranda.
     $navIsHome = request()->path() === '/';
@@ -39,47 +54,548 @@
 @endphp
 
 <style>
-    /* Tombol search tidak menyusut di navbar */
-    .tm-navbar .tm-search-open {
-        flex: 0 0 42px !important;
-        width: 42px !important;
-        min-width: 42px !important;
-        max-width: 42px !important;
-        height: 40px !important;
-        display: inline-flex !important;
-        align-items: center;
-        justify-content: center;
-        border: 1px solid #cfe5d5;
-        border-radius: 12px;
-        background: #edf7f0;
-        color: #24583b;
-        cursor: pointer;
-        font-size: 17px;
-        position: relative;
-        z-index: 2;
-        padding: 0;
+    /* ==========================================================================
+       UNIFIED GLOBAL NAVBAR - TANIMART (100% Konsisten di Semua Halaman)
+       ========================================================================== */
+    header.tm-navbar-wrapper,
+    header.tm-navbar-wrapper * {
         box-sizing: border-box;
     }
 
-    .tm-navbar .tm-search-open:hover,
-    .tm-navbar .tm-search-open:focus-visible {
-        background: #dff1e5;
-        border-color: #78b88c;
+    header.tm-navbar-wrapper {
+        position: sticky !important;
+        top: 0 !important;
+        z-index: 1050 !important;
+        width: 100% !important;
+        background: rgba(239, 253, 241, 0.96) !important;
+        backdrop-filter: blur(14px) !important;
+        -webkit-backdrop-filter: blur(14px) !important;
+        border-bottom: 1px solid #d9ebdf !important;
+        box-shadow: 0 4px 20px rgba(4, 68, 44, 0.05) !important;
+        font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif !important;
+    }
+
+    header.tm-navbar-wrapper .tm-navbar {
+        width: 100% !important;
+        max-width: 1460px !important;
+        min-height: 70px !important;
+        margin: 0 auto !important;
+        padding: 10px 24px !important;
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 16px !important;
+    }
+
+    /* Brand / Logo */
+    header.tm-navbar-wrapper .tm-navbar-brand {
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 8px !important;
+        flex-shrink: 0 !important;
+        text-decoration: none !important;
+        font-size: 21px !important;
+        font-weight: 800 !important;
+        line-height: 1 !important;
+        letter-spacing: -0.5px !important;
+        color: #04442c !important;
+        transition: transform 0.2s ease;
+    }
+
+    header.tm-navbar-wrapper .tm-navbar-brand:hover {
+        transform: scale(1.02);
+    }
+
+    header.tm-navbar-wrapper .tm-brand-icon {
+        font-size: 23px !important;
+        display: inline-flex !important;
+    }
+
+    header.tm-navbar-wrapper .tm-brand-name {
+        color: #04442c !important;
+        font-weight: 800 !important;
+        white-space: nowrap !important;
+    }
+
+    header.tm-navbar-wrapper .tm-brand-name span {
+        color: #2d6a4f !important;
+        font-weight: 700 !important;
+    }
+
+    /* Collapse container */
+    header.tm-navbar-wrapper .tm-navbar-collapse {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: flex-end !important;
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
+        gap: 12px !important;
+    }
+
+    header.tm-navbar-wrapper .tm-nav-main {
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        gap: 4px !important;
+        min-width: 0 !important;
+        margin-right: auto !important;
+        padding-left: 12px !important;
+    }
+
+    /* Nav Links */
+    header.tm-navbar-wrapper .tm-nav-main .tm-nav-link {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        flex-shrink: 0 !important;
+        gap: 6px !important;
+        min-height: 36px !important;
+        padding: 7px 11px !important;
+        border-radius: 10px !important;
+        color: #365446 !important;
+        font-size: 13px !important;
+        font-weight: 600 !important;
+        line-height: 1.2 !important;
+        white-space: nowrap !important;
+        text-decoration: none !important;
+        background: transparent !important;
+        border: 1px solid transparent !important;
+        box-shadow: none !important;
+        transition: background 0.18s ease, color 0.18s ease !important;
+    }
+
+    header.tm-navbar-wrapper .tm-nav-main .tm-nav-link:not(.tm-nav-sell) > i {
+        font-size: 12px !important;
+        opacity: 0.78;
+    }
+
+    header.tm-navbar-wrapper .tm-nav-main .tm-nav-link:hover {
+        background: #dff1e5 !important;
+        color: #04442c !important;
+    }
+
+    header.tm-navbar-wrapper .tm-nav-main .tm-nav-link.active {
+        background: #d7efe0 !important;
+        color: #04442c !important;
+        font-weight: 800 !important;
+    }
+
+    /* Badge kecil di Pesanan Saya / Pesanan Masuk */
+    header.tm-navbar-wrapper .tm-nav-mini-badge {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        min-width: 18px !important;
+        height: 18px !important;
+        padding: 0 5px !important;
+        border-radius: 999px !important;
+        background: #ea580c !important;
+        color: #ffffff !important;
+        font-size: 10px !important;
+        font-weight: 800 !important;
+        line-height: 1 !important;
+    }
+
+    /* Tanya AI Link */
+    header.tm-navbar-wrapper .tm-nav-main .tm-nav-ai {
+        background: transparent !important;
+        border: 1px solid transparent !important;
+        color: #365446 !important;
+        font-weight: 700 !important;
+    }
+
+    header.tm-navbar-wrapper .tm-nav-main .tm-nav-ai.active,
+    header.tm-navbar-wrapper .tm-nav-main .tm-nav-ai:hover {
+        background: #dff1e5 !important;
+        color: #04442c !important;
+    }
+
+    header.tm-navbar-wrapper .tm-nav-ai .ai-sparkle {
+        display: none !important;
+    }
+
+    header.tm-navbar-wrapper .tm-nav-ai .ai-badge-chip {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        min-width: 26px !important;
+        min-height: 19px !important;
+        margin-left: 2px !important;
+        padding: 2px 7px !important;
+        background: #ffdfad !important;
+        color: #77501b !important;
+        border-radius: 999px !important;
+        font-size: 0 !important;
+        box-shadow: none !important;
+    }
+
+    header.tm-navbar-wrapper .tm-nav-ai .ai-badge-chip::after {
+        content: "AI";
+        font-size: 10px !important;
+        font-weight: 800 !important;
+        letter-spacing: 0.4px;
+    }
+
+    /* Jual Produk Pill */
+    header.tm-navbar-wrapper .tm-nav-main .tm-nav-sell {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 6px !important;
+        min-height: 38px !important;
+        padding: 8px 15px !important;
+        margin-left: 6px !important;
+        background: #04442c !important;
+        border: 1px solid #04442c !important;
+        border-radius: 999px !important;
+        color: #ffffff !important;
+        font-size: 12.5px !important;
+        font-weight: 800 !important;
+        white-space: nowrap !important;
+    }
+
+    header.tm-navbar-wrapper .tm-nav-main .tm-nav-sell i {
+        color: #ffffff !important;
+        font-size: 12px !important;
+    }
+
+    header.tm-navbar-wrapper .tm-nav-main .tm-nav-sell:hover,
+    header.tm-navbar-wrapper .tm-nav-main .tm-nav-sell.active {
+        background: #096346 !important;
+        border-color: #096346 !important;
+        color: #ffffff !important;
+    }
+
+    /* Right Actions Cluster */
+    header.tm-navbar-wrapper .tm-nav-actions {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        flex-shrink: 0 !important;
+        gap: 8px !important;
+        padding: 0 !important;
+        border: 0 !important;
+    }
+
+    /* Circular Search Button */
+    header.tm-navbar-wrapper .tm-search-open {
+        flex: 0 0 40px !important;
+        width: 40px !important;
+        min-width: 40px !important;
+        max-width: 40px !important;
+        height: 40px !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        border: 1px solid #d5e6da !important;
+        border-radius: 50% !important;
+        background: #ffffff !important;
+        color: #24583b !important;
+        cursor: pointer;
+        font-size: 15px !important;
+        position: relative !important;
+        padding: 0 !important;
+        transition: background 0.18s ease, border-color 0.18s ease !important;
+    }
+
+    header.tm-navbar-wrapper .tm-search-open:hover,
+    header.tm-navbar-wrapper .tm-search-open:focus-visible {
+        background: #dff1e5 !important;
+        border-color: #78b88c !important;
         outline: none;
     }
 
-    .tm-navbar .tm-search-open.has-query::after {
+    header.tm-navbar-wrapper .tm-search-open.has-query::after {
         content: '';
         position: absolute;
         right: 5px;
         top: 5px;
-        height: 6px;
-        width: 6px;
+        height: 7px;
+        width: 7px;
         border-radius: 50%;
         background: #16a34a;
     }
 
-    /* Popup berada di luar header navbar */
+    /* Circular Cart & Chat Icon Buttons */
+    header.tm-navbar-wrapper .tm-nav-actions .tm-nav-cart {
+        width: 40px !important;
+        height: 40px !important;
+        min-width: 40px !important;
+        padding: 0 !important;
+        gap: 0 !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        background: #ffffff !important;
+        border: 1px solid #d5e6da !important;
+        border-radius: 50% !important;
+        box-shadow: none !important;
+        color: #24583b !important;
+        position: relative !important;
+        text-decoration: none !important;
+        transition: background 0.18s ease, border-color 0.18s ease !important;
+    }
+
+    header.tm-navbar-wrapper .tm-nav-actions .tm-nav-cart:hover,
+    header.tm-navbar-wrapper .tm-nav-actions .tm-nav-cart.active {
+        background: #dff1e5 !important;
+        border-color: #78b88c !important;
+    }
+
+    header.tm-navbar-wrapper .tm-nav-cart > i {
+        font-size: 16px !important;
+        color: #24583b !important;
+    }
+
+    header.tm-navbar-wrapper .tm-nav-cart .cart-label {
+        display: none !important;
+    }
+
+    header.tm-navbar-wrapper .tm-cart-badge {
+        position: absolute !important;
+        top: -4px !important;
+        right: -4px !important;
+        min-width: 18px !important;
+        height: 18px !important;
+        padding: 0 5px !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        border-radius: 999px !important;
+        background: #b88724 !important;
+        color: #ffffff !important;
+        font-size: 10px !important;
+        font-weight: 800 !important;
+        line-height: 1 !important;
+        border: 2px solid #effdf1 !important;
+    }
+
+    /* Admin Pill */
+    header.tm-navbar-wrapper .tm-admin-pill {
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 5px !important;
+        padding: 6px 12px !important;
+        border-radius: 999px !important;
+        background: #e0f2fe !important;
+        color: #0369a1 !important;
+        border: 1px solid #bae6fd !important;
+        font-size: 12px !important;
+        font-weight: 800 !important;
+        text-decoration: none !important;
+        white-space: nowrap !important;
+    }
+
+    header.tm-navbar-wrapper .tm-admin-pill:hover,
+    header.tm-navbar-wrapper .tm-admin-pill.active {
+        background: #bae6fd !important;
+        color: #075985 !important;
+    }
+
+    /* Account Capsule */
+    header.tm-navbar-wrapper .tm-account-capsule {
+        display: inline-flex !important;
+        flex-shrink: 0 !important;
+        align-items: center !important;
+        padding: 2px 6px 2px 3px !important;
+        gap: 0 !important;
+        border: 1px solid #d5e6da !important;
+        border-radius: 999px !important;
+        background: #ffffff !important;
+        box-shadow: 0 2px 8px rgba(4, 68, 44, 0.05) !important;
+    }
+
+    header.tm-navbar-wrapper .tm-user-dropdown {
+        position: relative !important;
+    }
+
+    header.tm-navbar-wrapper .tm-user-trigger {
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 7px !important;
+        height: 36px !important;
+        padding: 2px 6px 2px 2px !important;
+        border: 0 !important;
+        border-radius: 999px !important;
+        background: transparent !important;
+        cursor: pointer !important;
+    }
+
+    header.tm-navbar-wrapper .tm-avatar-circle {
+        width: 30px !important;
+        height: 30px !important;
+        flex-shrink: 0 !important;
+        border-radius: 50% !important;
+        background: #04442c !important;
+        color: #ffffff !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        font-size: 12px !important;
+        font-weight: 800 !important;
+    }
+
+    header.tm-navbar-wrapper .tm-user-name {
+        max-width: 96px !important;
+        font-size: 12.5px !important;
+        color: #1e3a29 !important;
+        font-weight: 700 !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        white-space: nowrap !important;
+    }
+
+    header.tm-navbar-wrapper .tm-chevron {
+        font-size: 10px !important;
+        color: #64748b !important;
+    }
+
+    header.tm-navbar-wrapper .tm-account-capsule > .tm-capsule-sep,
+    header.tm-navbar-wrapper .tm-account-capsule > form {
+        display: none !important;
+    }
+
+    header.tm-navbar-wrapper .tm-dropdown-menu {
+        z-index: 1200 !important;
+    }
+
+    /* Guest Login & Register Buttons */
+    header.tm-navbar-wrapper .tm-btn-login {
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 6px !important;
+        padding: 8px 14px !important;
+        border-radius: 999px !important;
+        border: 1px solid #b9d9c3 !important;
+        background: #ffffff !important;
+        color: #04442c !important;
+        font-size: 13px !important;
+        font-weight: 700 !important;
+        text-decoration: none !important;
+        white-space: nowrap !important;
+    }
+
+    header.tm-navbar-wrapper .tm-btn-login:hover {
+        background: #dff1e5 !important;
+    }
+
+    header.tm-navbar-wrapper .tm-btn-register {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        padding: 8px 16px !important;
+        border-radius: 999px !important;
+        background: #04442c !important;
+        color: #ffffff !important;
+        font-size: 13px !important;
+        font-weight: 800 !important;
+        text-decoration: none !important;
+        white-space: nowrap !important;
+    }
+
+    header.tm-navbar-wrapper .tm-btn-register:hover {
+        background: #096346 !important;
+    }
+
+    /* Mobile Toggle */
+    header.tm-navbar-wrapper .tm-mobile-toggle {
+        display: none !important;
+        flex-direction: column;
+        justify-content: space-around;
+        width: 34px !important;
+        height: 34px !important;
+        background: transparent;
+        border: 0;
+        cursor: pointer;
+        padding: 5px;
+        border-radius: 8px;
+    }
+
+    header.tm-navbar-wrapper .tm-mobile-toggle .toggle-bar {
+        width: 100%;
+        height: 2.5px;
+        background: #04442c;
+        border-radius: 2px;
+    }
+
+    /* Responsive Breakpoint */
+    @media (max-width: 1240px) {
+        header.tm-navbar-wrapper .tm-navbar {
+            max-width: 100% !important;
+            padding: 10px 18px !important;
+            min-height: 64px !important;
+        }
+
+        header.tm-navbar-wrapper .tm-mobile-toggle {
+            display: flex !important;
+            margin-left: auto !important;
+        }
+
+        header.tm-navbar-wrapper .tm-navbar-collapse {
+            display: none !important;
+            position: absolute !important;
+            top: 100% !important;
+            left: 0 !important;
+            right: 0 !important;
+            padding: 18px 20px !important;
+            max-height: calc(100vh - 64px) !important;
+            overflow-y: auto !important;
+            flex-direction: column !important;
+            align-items: stretch !important;
+            gap: 14px !important;
+            background: #effdf1 !important;
+            border-bottom: 1px solid #d9ebdf !important;
+            box-shadow: 0 15px 28px rgba(4, 68, 44, 0.12) !important;
+        }
+
+        header.tm-navbar-wrapper .tm-navbar-collapse.show {
+            display: flex !important;
+        }
+
+        header.tm-navbar-wrapper .tm-nav-main {
+            flex-direction: column !important;
+            align-items: stretch !important;
+            gap: 4px !important;
+            padding-left: 0 !important;
+            margin-right: 0 !important;
+        }
+
+        header.tm-navbar-wrapper .tm-nav-main .tm-nav-link {
+            justify-content: flex-start !important;
+            padding: 11px 12px !important;
+            font-size: 13.5px !important;
+        }
+
+        header.tm-navbar-wrapper .tm-nav-main .tm-nav-sell {
+            margin: 6px 0 0 !important;
+            width: fit-content !important;
+        }
+
+        header.tm-navbar-wrapper .tm-nav-actions {
+            flex-wrap: wrap !important;
+            justify-content: flex-start !important;
+            gap: 10px !important;
+            padding-top: 12px !important;
+            border-top: 1px solid #d9ebdf !important;
+        }
+
+        header.tm-navbar-wrapper .tm-nav-actions .tm-nav-cart {
+            width: auto !important;
+            padding: 0 14px !important;
+            gap: 7px !important;
+            border-radius: 999px !important;
+        }
+
+        header.tm-navbar-wrapper .tm-nav-cart .cart-label {
+            display: inline !important;
+            font-size: 12.5px !important;
+            font-weight: 700 !important;
+        }
+    }
+
+    /* Popup Search Overlay */
     .tm-search-backdrop {
         position: fixed;
         inset: 0;
@@ -201,7 +717,6 @@
         margin: 11px 2px 0;
     }
 
-    /* Daftar saran produk */
     .tm-search-suggestions {
         margin-top: 11px;
         border-top: 1px solid #f1f5f9;
@@ -363,7 +878,7 @@
 
                 <a
                     href="/#produk"
-                    class="tm-nav-link {{ $navIsHome && $navHasFilter ? 'active' : '' }}"
+                    class="tm-nav-link {{ ($navIsHome && $navHasFilter) || request()->is('produk/*', 'toko/*') ? 'active' : '' }}"
                 >
                     <i class="fa-solid fa-basket-shopping"></i>
                     Produk Pasar
@@ -375,7 +890,6 @@
                 >
                     <span class="ai-sparkle">✨</span>
                     Tanya AI
-
                     <span class="ai-badge-chip">Gemini</span>
                 </a>
 
@@ -387,25 +901,25 @@
                         class="tm-nav-link {{ request()->is('pesanan-saya', 'riwayat-pesanan') ? 'active' : '' }}"
                         title="Pantau Pesanan Saya"
                     >
-                        <i
-                            class="fa-solid fa-bag-shopping"
-                            style="color:#34754a;"
-                        ></i>
+                        <i class="fa-solid fa-bag-shopping"></i>
                         Pesanan Saya
+                        @if($buyerActiveOrderCount > 0)
+                            <span class="tm-nav-mini-badge">{{ $buyerActiveOrderCount > 99 ? '99+' : $buyerActiveOrderCount }}</span>
+                        @endif
                     </a>
 
                     <!-- Pesanan Masuk Seller -->
-                    @if(auth()->user()->products()->exists())
+                    @if($isSellerUser)
                         <a
                             href="{{ route('pesanan.penjual') }}"
                             class="tm-nav-link {{ request()->is('pesanan-masuk*') ? 'active' : '' }}"
                             title="Kelola Pesanan Masuk Toko"
                         >
-                            <i
-                                class="fa-solid fa-store"
-                                style="color:#0284c7;"
-                            ></i>
+                            <i class="fa-solid fa-store"></i>
                             Pesanan Masuk
+                            @if($sellerActionCount > 0)
+                                <span class="tm-nav-mini-badge" style="background:#0284c7 !important;">{{ $sellerActionCount > 99 ? '99+' : $sellerActionCount }}</span>
+                            @endif
                         </a>
                     @endif
 
@@ -422,24 +936,21 @@
 
             </div>
 
-            <!-- Tombol Pencarian -->
-            <button
-                id="tmSearchOpen"
-                type="button"
-                class="tm-search-open {{ $navQuery !== '' ? 'has-query' : '' }}"
-                aria-controls="tmSearchOverlay"
-                aria-expanded="false"
-                aria-label="Buka pencarian produk"
-                title="Cari produk"
-            >
-                <i
-                    class="fa-solid fa-magnifying-glass"
-                    aria-hidden="true"
-                ></i>
-            </button>
-
             <!-- Navbar Actions -->
             <div class="tm-nav-actions">
+
+                <!-- Tombol Pencarian -->
+                <button
+                    id="tmSearchOpen"
+                    type="button"
+                    class="tm-search-open {{ $navQuery !== '' ? 'has-query' : '' }}"
+                    aria-controls="tmSearchOverlay"
+                    aria-expanded="false"
+                    aria-label="Buka pencarian produk"
+                    title="Cari produk"
+                >
+                    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                </button>
 
                 <!-- Keranjang -->
                 <a
@@ -459,35 +970,23 @@
 
                 <!-- Chat -->
                 @auth
-                    @php
-                        $unreadChatCount = auth()->user()->unreadMessagesCount();
-                    @endphp
-
                     <a
                         href="{{ route('chat.index') }}"
                         class="tm-nav-cart {{ request()->is('pesan*') || request()->is('chat*') ? 'active' : '' }}"
                         title="Obrolan Pesan"
-                        style="border-color:#cbd5e1;"
                     >
-                        <i
-                            class="fa-solid fa-comments"
-                            style="color:#2d6a4f;"
-                        ></i>
+                        <i class="fa-solid fa-comments"></i>
                         <span class="cart-label">Pesan</span>
 
                         @if($unreadChatCount > 0)
                             <span
                                 class="tm-cart-badge"
-                                style="background:#16a34a;"
+                                style="background:#16a34a !important;"
                             >
                                 {{ $unreadChatCount > 99 ? '99+' : $unreadChatCount }}
                             </span>
                         @endif
                     </a>
-                @endauth
-
-                <!-- User / Auth -->
-                @auth
 
                     <!-- Admin -->
                     @if(auth()->user()->isAdmin())
@@ -564,7 +1063,6 @@
 
                                 <div class="tm-dropdown-divider"></div>
 
-                                <!-- Admin Dashboard -->
                                 @if(auth()->user()->isAdmin())
                                     <a
                                         href="{{ route('admin.dashboard') }}"
@@ -575,35 +1073,32 @@
                                     </a>
                                 @endif
 
-                                <!-- Pesanan Saya -->
                                 <a
                                     href="{{ route('pesanan.saya') }}"
                                     class="tm-dropdown-item"
                                     style="color:#166534;font-weight:700;"
                                 >
-                                    <i
-                                        class="fa-solid fa-bag-shopping"
-                                        style="color:#34754a;"
-                                    ></i>
-                                    <span>Pesanan Saya (Shopee)</span>
+                                    <i class="fa-solid fa-bag-shopping" style="color:#34754a;"></i>
+                                    <span>Pesanan Saya</span>
+                                    @if($buyerActiveOrderCount > 0)
+                                        <span class="tm-dropdown-badge">{{ $buyerActiveOrderCount }}</span>
+                                    @endif
                                 </a>
 
-                                <!-- Pesanan Masuk -->
-                                @if(auth()->user()->products()->exists())
+                                @if($isSellerUser)
                                     <a
                                         href="{{ route('pesanan.penjual') }}"
                                         class="tm-dropdown-item"
                                         style="color:#0369a1;font-weight:700;"
                                     >
-                                        <i
-                                            class="fa-solid fa-store"
-                                            style="color:#0284c7;"
-                                        ></i>
+                                        <i class="fa-solid fa-store" style="color:#0284c7;"></i>
                                         <span>Pesanan Masuk Toko</span>
+                                        @if($sellerActionCount > 0)
+                                            <span class="tm-dropdown-badge" style="background:#0284c7;">{{ $sellerActionCount }}</span>
+                                        @endif
                                     </a>
                                 @endif
 
-                                <!-- Profil -->
                                 <a
                                     href="{{ route('profil') }}"
                                     class="tm-dropdown-item"
@@ -612,7 +1107,6 @@
                                     <span>Profil Saya</span>
                                 </a>
 
-                                <!-- Produk Saya -->
                                 <a
                                     href="{{ route('products.my') }}"
                                     class="tm-dropdown-item"
@@ -621,7 +1115,6 @@
                                     <span>Kelola Produk Saya</span>
                                 </a>
 
-                                <!-- Chat -->
                                 <a
                                     href="{{ route('chat.index') }}"
                                     class="tm-dropdown-item"
@@ -629,7 +1122,7 @@
                                     <i class="fa-solid fa-comments"></i>
                                     <span>Obrolan &amp; Pesan</span>
 
-                                    @if(isset($unreadChatCount) && $unreadChatCount > 0)
+                                    @if($unreadChatCount > 0)
                                         <span class="tm-dropdown-badge">
                                             {{ $unreadChatCount }}
                                         </span>
@@ -638,7 +1131,6 @@
 
                                 <div class="tm-dropdown-divider"></div>
 
-                                <!-- Logout Dropdown -->
                                 <form
                                     action="{{ route('logout') }}"
                                     method="POST"
@@ -660,7 +1152,6 @@
 
                         <div class="tm-capsule-sep"></div>
 
-                        <!-- Quick Logout -->
                         <form
                             action="{{ route('logout') }}"
                             method="POST"
@@ -766,24 +1257,9 @@
             aria-autocomplete="list"
         >
 
-        <!-- Pertahankan filter dari halaman beranda -->
-        <input
-            type="hidden"
-            name="kategori"
-            value="{{ $navCategory }}"
-        >
-
-        <input
-            type="hidden"
-            name="stok"
-            value="{{ $navStock }}"
-        >
-
-        <input
-            type="hidden"
-            name="sort"
-            value="{{ $navSort }}"
-        >
+        <input type="hidden" name="kategori" value="{{ $navCategory }}">
+        <input type="hidden" name="stok" value="{{ $navStock }}">
+        <input type="hidden" name="sort" value="{{ $navSort }}">
 
         <button
             id="tmSearchClear"
@@ -816,96 +1292,45 @@
 </section>
 
 <script>
-    /*
-    |--------------------------------------------------------------------------
-    | NAVBAR MOBILE
-    |--------------------------------------------------------------------------
-    */
-
     function toggleMobileNav(event) {
         event.stopPropagation();
-
         const menu = document.getElementById('tmNavbarMenu');
-
         if (!menu) return;
-
         const isOpen = menu.classList.toggle('show');
-
-        event.currentTarget.setAttribute(
-            'aria-expanded',
-            isOpen ? 'true' : 'false'
-        );
+        event.currentTarget.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
     }
-
-    /*
-    |--------------------------------------------------------------------------
-    | DROPDOWN AKUN
-    |--------------------------------------------------------------------------
-    */
 
     function toggleUserDropdown(event) {
         event.stopPropagation();
-
         const menu = document.getElementById('tmDropdownMenu');
         const container = document.getElementById('tmUserDropdownContainer');
         const trigger = document.getElementById('tmUserTrigger');
-
         if (!menu) return;
-
         const opened = menu.classList.toggle('show');
-
-        if (container) {
-            container.classList.toggle('active', opened);
-        }
-
-        if (trigger) {
-            trigger.setAttribute(
-                'aria-expanded',
-                opened ? 'true' : 'false'
-            );
-        }
+        if (container) container.classList.toggle('active', opened);
+        if (trigger) trigger.setAttribute('aria-expanded', opened ? 'true' : 'false');
     }
 
     document.addEventListener('click', function(event) {
         const container = document.getElementById('tmUserDropdownContainer');
         const dropdown = document.getElementById('tmDropdownMenu');
-
-        if (
-            dropdown &&
-            dropdown.classList.contains('show') &&
-            (!container || !container.contains(event.target))
-        ) {
+        if (dropdown && dropdown.classList.contains('show') && (!container || !container.contains(event.target))) {
             dropdown.classList.remove('show');
-
-            if (container) {
-                container.classList.remove('active');
-            }
-
+            if (container) container.classList.remove('active');
             const trigger = document.getElementById('tmUserTrigger');
-
-            if (trigger) {
-                trigger.setAttribute('aria-expanded', 'false');
-            }
+            if (trigger) trigger.setAttribute('aria-expanded', 'false');
         }
     });
 
     document.addEventListener('keydown', function(event) {
         if (event.key !== 'Escape') return;
-
         const dropdown = document.getElementById('tmDropdownMenu');
         const container = document.getElementById('tmUserDropdownContainer');
         const trigger = document.getElementById('tmUserTrigger');
-
         if (dropdown) dropdown.classList.remove('show');
         if (container) container.classList.remove('active');
         if (trigger) trigger.setAttribute('aria-expanded', 'false');
     });
-
-    /*
-    |--------------------------------------------------------------------------
-    | SMART SEARCH & AUTOCOMPLETE
-    |--------------------------------------------------------------------------
-    */
 
     (function () {
         const openBtn = document.getElementById('tmSearchOpen');
@@ -917,15 +1342,7 @@
         const clearBtn = document.getElementById('tmSearchClear');
         const results = document.getElementById('tmSearchResults');
 
-        if (
-            !openBtn ||
-            !closeBtn ||
-            !backdrop ||
-            !overlay ||
-            !form ||
-            !input ||
-            !results
-        ) {
+        if (!openBtn || !closeBtn || !backdrop || !overlay || !form || !input || !results) {
             return;
         }
 
@@ -935,18 +1352,10 @@
         let selectedIndex = -1;
         let links = [];
 
-        // Pembuatan HTML aman menggunakan textContent.
         function el(tag, cls, content) {
             const node = document.createElement(tag);
-
-            if (cls) {
-                node.className = cls;
-            }
-
-            if (content !== undefined) {
-                node.textContent = content;
-            }
-
+            if (cls) node.className = cls;
+            if (content !== undefined) node.textContent = content;
             return node;
         }
 
@@ -959,210 +1368,114 @@
             results.replaceChildren();
             links = [];
             selectedIndex = -1;
-
             input.setAttribute('aria-expanded', 'false');
         }
 
         function cancelLookup() {
             clearTimeout(timer);
             version++;
-
-            if (controller) {
-                controller.abort();
-            }
-
+            if (controller) controller.abort();
             controller = null;
         }
 
         function closeSearch() {
             cancelLookup();
             hideResults();
-
             overlay.hidden = true;
             backdrop.hidden = true;
-
             openBtn.setAttribute('aria-expanded', 'false');
             openBtn.focus();
         }
 
         function positionSearch() {
             const navbar = document.querySelector('.tm-navbar-wrapper');
-
-            const bottom = navbar
-                ? navbar.getBoundingClientRect().bottom
-                : 90;
-
-            const top = Math.max(
-                10,
-                Math.min(window.innerHeight - 140, bottom + 10)
-            );
-
+            const bottom = navbar ? navbar.getBoundingClientRect().bottom : 90;
+            const top = Math.max(10, Math.min(window.innerHeight - 140, bottom + 10));
             overlay.style.top = top + 'px';
-
-            overlay.style.maxHeight =
-                'calc(100dvh - ' + (top + 12) + 'px)';
+            overlay.style.maxHeight = 'calc(100dvh - ' + (top + 12) + 'px)';
         }
 
         function openSearch() {
             positionSearch();
-
             backdrop.hidden = false;
             overlay.hidden = false;
-
             openBtn.setAttribute('aria-expanded', 'true');
-
             input.focus();
             input.select();
-
             if (input.value.trim().length >= 2) {
                 scheduleLookup();
             }
         }
 
-        // Klik tombol kaca pembesar.
         openBtn.addEventListener('click', openSearch);
-
-        // Tutup popup.
         closeBtn.addEventListener('click', closeSearch);
         backdrop.addEventListener('click', closeSearch);
 
         window.addEventListener('resize', function() {
-            if (!overlay.hidden) {
-                positionSearch();
-            }
+            if (!overlay.hidden) positionSearch();
         });
 
-        // URL menuju seluruh hasil pencarian.
         function allResultsUrl() {
-            return form.action.split('#')[0] +
-                '?' +
-                new URLSearchParams(new FormData(form)).toString() +
-                '#produk';
+            return form.action.split('#')[0] + '?' + new URLSearchParams(new FormData(form)).toString() + '#produk';
         }
 
         function appendFooter(query) {
-            const footer = el(
-                'a',
-                'tm-search-see-all',
-                'Lihat semua hasil untuk "' + query + '" →'
-            );
-
+            const footer = el('a', 'tm-search-see-all', 'Lihat semua hasil untuk "' + query + '" →');
             footer.href = allResultsUrl();
-
             results.appendChild(footer);
         }
 
-        /*
-         * Tampilkan saran dari MySQL.
-         */
         function render(items, keyword) {
             results.replaceChildren();
-
             links = [];
             selectedIndex = -1;
 
             if (!items.length) {
-                results.appendChild(
-                    el(
-                        'div',
-                        'tm-search-empty',
-                        'Tidak ada saran yang cocok. Coba lihat semua hasil pencarian.'
-                    )
-                );
+                results.appendChild(el('div', 'tm-search-empty', 'Tidak ada saran yang cocok. Coba lihat semua hasil pencarian.'));
             } else {
-                results.appendChild(
-                    el(
-                        'div',
-                        'tm-search-result-label',
-                        'SARAN PRODUK'
-                    )
-                );
+                results.appendChild(el('div', 'tm-search-result-label', 'SARAN PRODUK'));
 
                 items.forEach(function(p, i) {
                     const url = new URL(p.url, window.location.origin);
-
-                    // Batasi tautan ke domain TaniMart sendiri.
-                    if (url.origin !== window.location.origin) {
-                        return;
-                    }
+                    if (url.origin !== window.location.origin) return;
 
                     const link = el('a', 'tm-search-result');
-
                     link.href = url.href;
                     link.id = 'tm-search-option-' + i;
-
                     link.setAttribute('role', 'option');
                     link.setAttribute('aria-selected', 'false');
 
-                    // Foto atau emoji.
                     const thumb = el('span', 'tm-search-thumb');
-
                     if (p.image) {
                         const img = document.createElement('img');
-
                         img.src = p.image;
                         img.alt = '';
                         img.loading = 'lazy';
-
                         thumb.appendChild(img);
                     } else {
                         thumb.textContent = p.icon || '🌱';
                     }
 
-                    // Data produk.
                     const detail = el('span', 'tm-search-result-text');
-
-                    detail.appendChild(
-                        el(
-                            'span',
-                            'tm-search-result-name',
-                            p.name || 'Produk'
-                        )
-                    );
-
-                    detail.appendChild(
-                        el(
-                            'span',
-                            'tm-search-result-detail',
-                            (p.category || 'Produk') +
-                                ' · ' +
-                                (p.price || '')
-                        )
-                    );
-
-                    detail.appendChild(
-                        el(
-                            'span',
-                            'tm-search-result-stock' +
-                                (Number(p.stock) <= 0 ? ' empty' : ''),
-                            Number(p.stock) <= 0
-                                ? 'Stok habis'
-                                : 'Stok ' + p.stock
-                        )
-                    );
+                    detail.appendChild(el('span', 'tm-search-result-name', p.name || 'Produk'));
+                    detail.appendChild(el('span', 'tm-search-result-detail', (p.category || 'Produk') + ' · ' + (p.price || '')));
+                    detail.appendChild(el('span', 'tm-search-result-stock' + (Number(p.stock) <= 0 ? ' empty' : ''), Number(p.stock) <= 0 ? 'Stok habis' : 'Stok ' + p.stock));
 
                     link.appendChild(thumb);
                     link.appendChild(detail);
-
                     results.appendChild(link);
                     links.push(link);
                 });
             }
 
             appendFooter(keyword);
-
             results.hidden = false;
             input.setAttribute('aria-expanded', 'true');
         }
 
-        /*
-         * Query autocomplete melalui endpoint Laravel.
-         */
         async function lookup() {
             const keyword = input.value.trim();
-
             cancelLookup();
-
             const id = version;
 
             if (keyword.length < 2 || overlay.hidden) {
@@ -1170,92 +1483,40 @@
                 return;
             }
 
-            results.replaceChildren(
-                el('div', 'tm-search-empty', 'Mencari produk...')
-            );
-
+            results.replaceChildren(el('div', 'tm-search-empty', 'Mencari produk...'));
             results.hidden = false;
             input.setAttribute('aria-expanded', 'true');
 
             const qs = new URLSearchParams();
-
             qs.set('q', keyword);
-
             const category = form.querySelector('[name="kategori"]').value;
             const stock = form.querySelector('[name="stok"]').value;
-
-            if (category) {
-                qs.set('kategori', category);
-            }
-
-            if (stock) {
-                qs.set('stok', stock);
-            }
+            if (category) qs.set('kategori', category);
+            if (stock) qs.set('stok', stock);
 
             controller = new AbortController();
 
             try {
-                const response = await fetch(
-                    form.dataset.suggestionsUrl +
-                        '?' +
-                        qs.toString(),
-                    {
-                        signal: controller.signal,
-                        headers: {
-                            Accept: 'application/json'
-                        }
-                    }
-                );
-
-                if (!response.ok) {
-                    throw new Error('Pencarian gagal');
-                }
-
+                const response = await fetch(form.dataset.suggestionsUrl + '?' + qs.toString(), {
+                    signal: controller.signal,
+                    headers: { Accept: 'application/json' }
+                });
+                if (!response.ok) throw new Error('Pencarian gagal');
                 const data = await response.json();
-
-                // Abaikan hasil pencarian lama.
-                if (
-                    id !== version ||
-                    overlay.hidden ||
-                    keyword !== input.value.trim()
-                ) {
-                    return;
-                }
-
-                render(
-                    Array.isArray(data.suggestions)
-                        ? data.suggestions
-                        : [],
-                    keyword
-                );
-
+                if (id !== version || overlay.hidden || keyword !== input.value.trim()) return;
+                render(Array.isArray(data.suggestions) ? data.suggestions : [], keyword);
             } catch (error) {
-                if (
-                    error.name !== 'AbortError' &&
-                    id === version
-                ) {
-                    results.replaceChildren(
-                        el(
-                            'div',
-                            'tm-search-empty',
-                            'Saran tidak dapat dimuat. Tekan Cari untuk melihat hasil lengkap.'
-                        )
-                    );
-
+                if (error.name !== 'AbortError' && id === version) {
+                    results.replaceChildren(el('div', 'tm-search-empty', 'Saran tidak dapat dimuat. Tekan Cari untuk melihat hasil lengkap.'));
                     appendFooter(keyword);
                     results.hidden = false;
                 }
             }
         }
 
-        /*
-         * Debounce agar tidak memanggil server
-         * setiap kali pengguna mengetik huruf.
-         */
         function scheduleLookup() {
             cancelLookup();
             hideResults();
-
             if (input.value.trim().length >= 2) {
                 timer = setTimeout(lookup, 280);
             }
@@ -1268,60 +1529,35 @@
 
         clearBtn.addEventListener('click', function() {
             input.value = '';
-
             updateClear();
             cancelLookup();
             hideResults();
-
             input.focus();
         });
 
-        /*
-         * Navigasi keyboard pada autocomplete.
-         */
         input.addEventListener('keydown', function(e) {
             if (e.key === 'Escape') {
                 e.preventDefault();
                 closeSearch();
                 return;
             }
-
-            if (results.hidden || !links.length) {
-                return;
-            }
-
+            if (results.hidden || !links.length) return;
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                 e.preventDefault();
-
                 selectedIndex = e.key === 'ArrowDown'
                     ? (selectedIndex + 1) % links.length
-                    : (
-                        selectedIndex <= 0
-                            ? links.length - 1
-                            : selectedIndex - 1
-                    );
-
+                    : (selectedIndex <= 0 ? links.length - 1 : selectedIndex - 1);
                 links.forEach(function(link, i) {
                     const active = i === selectedIndex;
-
                     link.classList.toggle('is-active', active);
-
-                    link.setAttribute(
-                        'aria-selected',
-                        active ? 'true' : 'false'
-                    );
+                    link.setAttribute('aria-selected', active ? 'true' : 'false');
                 });
-
             } else if (e.key === 'Enter' && selectedIndex >= 0) {
                 e.preventDefault();
-
-                window.location.assign(
-                    links[selectedIndex].href
-                );
+                window.location.assign(links[selectedIndex].href);
             }
         });
 
-        // Escape juga bekerja saat fokus berada di luar input.
         document.addEventListener('keydown', function(e) {
             if (e.key === 'Escape' && !overlay.hidden) {
                 e.preventDefault();
@@ -1330,7 +1566,6 @@
         });
 
         form.addEventListener('submit', cancelLookup);
-
         updateClear();
     })();
 </script>

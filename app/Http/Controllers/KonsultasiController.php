@@ -4,13 +4,15 @@ namespace App\Http\Controllers;
 
 use App\Models\Product;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class KonsultasiController extends Controller
 {
     /**
-     * Tampilkan halaman percakapan TaniAI
+     * Tampilkan halaman percakapan TaniAI (untuk pengunjung non-login / fallback).
      */
     public function index()
     {
@@ -20,7 +22,7 @@ class KonsultasiController extends Controller
     }
 
     /**
-     * Kirim pertanyaan ke Gemini AI atau engine cerdas TaniMart
+     * Kirim pertanyaan ke Gemini AI (jika aktif) atau mesin agronomi cerdas TaniMart.
      */
     public function tanya(Request $request)
     {
@@ -35,28 +37,40 @@ class KonsultasiController extends Controller
         $riwayat = session()->get('taniai_riwayat', []);
         $pertanyaan = trim($data['pertanyaan']);
 
-        // Ambil data produk pasar TaniMart
-        $products = Product::where('status', 'tersedia')->get();
-        $katalogText = $products->map(function ($p) {
-            return "- {$p->name} [Kategori: {$p->category}] (Harga: Rp" . number_format($p->price, 0, ',', '.') . " / {$p->unit}) - {$p->description}";
+        // Ambil hanya produk aktif yang belum diarsipkan dan masih memiliki stok
+        $products = Product::with('user')
+            ->notArchived()
+            ->where('status', 'tersedia')
+            ->where('stock', '>', 0)
+            ->latest()
+            ->get();
+
+        $katalogText = $products->take(40)->map(function (Product $p) {
+            $sellerName = $p->user->name ?? 'Mitra TaniMart';
+            $desc = Str::limit(trim((string) ($p->description ?? '')), 120);
+            return "- {$p->name} | Kategori: {$p->category} | Harga: Rp"
+                . number_format($p->price, 0, ',', '.') . "/{$p->unit}"
+                . " | Stok: {$p->stock} | Lokasi: " . ($p->location ?? 'Indonesia')
+                . " | Toko: {$sellerName} | Link: /produk/{$p->slug}"
+                . ($desc !== '' ? " | Info: {$desc}" : '');
         })->implode("\n");
 
-        $apiKey = config('services.gemini.key');
-        $model = config('services.gemini.model', 'gemini-1.5-flash');
+        $apiKey = trim((string) config('services.gemini.key', ''));
+        $primaryModel = trim((string) config('services.gemini.model', 'gemini-1.5-flash'));
 
         $jawaban = null;
 
-        // 1. Jika API Key Google Gemini tersedia di .env, gunakan Gemini API resmi
-        if (!empty($apiKey)) {
-            $jawaban = $this->callGeminiApi($apiKey, $model, $pertanyaan, $riwayat, $katalogText);
+        // 1. Jika GEMINI_API_KEY tersedia, panggil Gemini API resmi dengan model fallback
+        if ($apiKey !== '') {
+            $jawaban = $this->callGeminiWithFallback($apiKey, $primaryModel, $pertanyaan, $riwayat, $katalogText);
         }
 
-        // 2. Jika API Key kosong atau sedang offline, gunakan AI Engine Cerdas Lokal TaniMart
+        // 2. Fallback ke mesin agronomi cerdas lokal yang sadar konteks percakapan & katalog DB
         if (empty($jawaban)) {
-            $jawaban = $this->generateSmartLocalResponse($pertanyaan, $products);
+            $jawaban = $this->generateSmartLocalResponse($pertanyaan, $riwayat, $products);
         }
 
-        // Simpan ke riwayat percakapan sesi
+        // Simpan ke riwayat sesi (dipakai langsung oleh guest, atau dibaca TaniAiHistoryController untuk user login)
         $riwayat[] = [
             'role' => 'user',
             'content' => $pertanyaan,
@@ -67,258 +81,698 @@ class KonsultasiController extends Controller
             'content' => $jawaban,
         ];
 
-        session()->put('taniai_riwayat', array_slice($riwayat, -12));
+        session()->put('taniai_riwayat', array_slice($riwayat, -14));
 
         return redirect()->route('konsultasi');
     }
 
     /**
-     * Panggil Google Gemini API resmi (v1beta generateContent)
+     * Panggil Gemini API dengan daftar model cadangan agar tahan terhadap perubahan versi model.
      */
-    protected function callGeminiApi(string $apiKey, string $model, string $pertanyaan, array $riwayat, string $katalogText): ?string
-    {
-        $systemInstruction = "Kamu adalah TaniAI, asisten pertanian pintar dan konsultan resmi dari TaniMart (marketplace pertanian Indonesia).\n\n"
-            . "Panduan Jawaban:\n"
-            . "1. Jawab secara tepat, to the point, dan langsung menjawab inti keluhan pengguna dengan ramah dan santun dalam bahasa Indonesia.\n"
-            . "2. Jelaskan diagnosis penyebab (misal: penyakit, hama, defisiensi kalsium/nitrogen, atau kelebihan air) dan berikan langkah solusi yang praktis.\n"
-            . "3. Jika ada produk di katalog TaniMart yang relevan untuk mengatasi masalah tersebut, rekomendasikan produk itu secara alami:\n"
-            . "--- KATALOG PRODUK TANIMART ---\n"
-            . $katalogText . "\n"
-            . "--------------------------------\n"
-            . "4. Jika pengguna menanyakan hal umum di luar pertanian, jawab secara singkat dan sopan, lalu ajak kembali berdiskusi seputar tanaman/kebun.";
+    protected function callGeminiWithFallback(
+        string $apiKey,
+        string $primaryModel,
+        string $pertanyaan,
+        array $riwayat,
+        string $katalogText
+    ): ?string {
+        $models = array_values(array_unique(array_filter([
+            $primaryModel,
+            'gemini-2.5-flash',
+            'gemini-2.0-flash',
+            'gemini-1.5-flash',
+        ])));
 
-        $contents = [];
-        foreach (array_slice($riwayat, -6) as $msg) {
-            $role = ($msg['role'] === 'user') ? 'user' : 'model';
-            $contents[] = [
-                'role' => $role,
-                'parts' => [
-                    ['text' => $msg['content']]
-                ]
-            ];
-        }
-
-        $contents[] = [
-            'role' => 'user',
-            'parts' => [
-                ['text' => $pertanyaan]
-            ]
-        ];
-
-        try {
-            $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}";
-
-            $response = Http::acceptJson()
-                ->timeout(20)
-                ->post($url, [
-                    'system_instruction' => [
-                        'parts' => [
-                            ['text' => $systemInstruction]
-                        ]
-                    ],
-                    'contents' => $contents,
-                    'generationConfig' => [
-                        'temperature' => 0.7,
-                        'maxOutputTokens' => 1000,
-                    ]
-                ]);
-
-            if ($response->successful()) {
-                $candidates = $response->json('candidates', []);
-                if (!empty($candidates) && isset($candidates[0]['content']['parts'][0]['text'])) {
-                    return trim($candidates[0]['content']['parts'][0]['text']);
-                }
+        foreach ($models as $model) {
+            $response = $this->callGeminiApi($apiKey, $model, $pertanyaan, $riwayat, $katalogText);
+            if ($response !== null) {
+                return $response;
             }
-
-            Log::warning('Gemini API Warning: ' . $response->status() . ' - ' . $response->body());
-        } catch (\Exception $e) {
-            Log::error('Gemini API Error: ' . $e->getMessage());
         }
 
         return null;
     }
 
     /**
-     * Mesin Penjawab Pintar Pertanian TaniMart (Deep Agricultural Knowledge)
+     * Panggil Google Gemini API resmi (v1beta generateContent).
      */
-    protected function generateSmartLocalResponse(string $pertanyaan, $products): string
-    {
-        $q = strtolower($pertanyaan);
-        $rekomendasi = [];
+    protected function callGeminiApi(
+        string $apiKey,
+        string $model,
+        string $pertanyaan,
+        array $riwayat,
+        string $katalogText
+    ): ?string {
+        $systemInstruction = "Kamu adalah TaniAI, asisten ahli agronomi, berkebun, dan konsultan belanja resmi platform TaniMart (marketplace pertanian Indonesia).\n\n"
+            . "Aturan & Gaya Jawaban:\n"
+            . "1. Jawab dalam bahasa Indonesia yang ramah, jelas, terstruktur, dan praktis untuk diterapkan petani maupun penghobi kebun rumahan.\n"
+            . "2. Gunakan struktur yang mudah dibaca (misal: **🔍 Analisis / Penyebab**, **🛠️ Langkah Penanganan**, **🛡️ Pencegahan**).\n"
+            . "3. Untuk masalah hama, penyakit, atau nutrisi tanaman: jelaskan diagnosis paling mungkin, dosis/cara aplikasi yang aman (termasuk opsi organik), dan pencegahan.\n"
+            . "4. Gunakan data KATALOG PRODUK TANIMART di bawah ini. Jika ada produk yang benar-benar relevan dan stoknya > 0, rekomendasikan maksimal 3 produk beserta harga, stok, dan tautan persis seperti format `[Nama Produk](/produk/slug)`.\n"
+            . "5. Jangan mengarang produk atau harga yang tidak ada di katalog. Jika produk belum tersedia di katalog, sampaikan dengan jujur.\n"
+            . "6. Jika pengguna bertanya tentang cara belanja, checkout, pembayaran (Transfer Bank / COD / QRIS), status pesanan (Belum Bayar, Dikemas, Sedang Dikemas, Dikirim, Selesai), atau cara berjualan di TaniMart, jelaskan alur TaniMart dengan tepat.\n"
+            . "7. Jika pertanyaan di luar topik pertanian/berkebun/TaniMart, tolak dengan sopan dan arahkan kembali ke topik tanaman atau belanja di TaniMart.\n\n"
+            . "--- KATALOG PRODUK TANIMART (STOK TERSEDIA) ---\n"
+            . ($katalogText !== '' ? $katalogText : '(Saat ini belum ada produk aktif di katalog)') . "\n"
+            . "----------------------------------------------";
 
-        // -------------------------------------------------------------
-        // KASUS 1: Tomat / Tanaman Busuk, Mati, Layu Tiba-Tiba
-        // -------------------------------------------------------------
-        if ((str_contains($q, 'tomat') || str_contains($q, 'cabai') || str_contains($q, 'tanaman')) && (str_contains($q, 'busuk') || str_contains($q, 'mati') || str_contains($q, 'rontok') || str_contains($q, 'hitam'))) {
-            $jawaban = "Halo Sahabat Tani! 🍅 Jangan berkecil hati, mari kita bedah penyebab tomat/tanaman busuk dan mati beserta cara mengatasinya:\n\n"
-                . "🔍 Kemungkinan Penyebab Utama:\n"
-                . "1. Busuk Ujung Buah (Blossom-End Rot): Bagian bawah buah tomat menghitam dan lembek. Ini bukan jamur, melainkan kekurangan Kalsium (Ca) yang dipicu oleh pola penyiraman yang tidak stabil (terlalu kering lalu banjir).\n"
-                . "2. Busuk Batang/Akar (Phytophthora/Pythium): Batang dekat tanah menjadi cokelat kehitaman dan lembek akibat media tanam terlalu becek dan drainase pot tersumbat.\n"
-                . "3. Layu Bakteri (Ralstonia): Tanaman layu hijau tiba-tiba di siang hari meski tanah masih basah.\n\n"
-                . "💡 Langkah Penyelamatan & Pencegahan:\n"
-                . "• Perbaiki Sirkulasi Air: Jangan biarkan air tergenang di piringan pot. Gunakan pot dengan drainase baik.\n"
-                . "• Berikan Asupan Kalsium: Tambahkan kapur dolomit atau pupuk kalsium/cangkang telur halus pada media tanam.\n"
-                . "• Pangkas Daun Bawah: Buang daun yang menempel langsung ke tanah untuk mencegah jamur tanah memercik ke buah saat disiram.\n"
-                . "• Rutin Semprot Pupuk Hayati: Meningkatkan antibodi tanaman dari serangan patogen tular tanah.";
-
-            $rekomendasi = $products->filter(fn($p) => str_contains(strtolower($p->name), 'pupuk') || str_contains(strtolower($p->name), 'media') || str_contains(strtolower($p->name), 'pot'));
-        }
-
-        // -------------------------------------------------------------
-        // KASUS 2: Rekomendasi Pupuk Khusus Tomat
-        // -------------------------------------------------------------
-        elseif (str_contains($q, 'pupuk') && str_contains($q, 'tomat')) {
-            $jawaban = "Halo Sahabat Tani! 🍅 Untuk tanaman tomat agar berbuah lebat, manis, dan tidak mudah rontok/busuk, berikut panduan pemupukan yang ideal:\n\n"
-                . "1. Fase Vegetatif (Awal Tanam s/d Umur 30 Hari):\n"
-                . "   • Gunakan media tanam kaya bahan organik (kompos/pupuk kandang matang) dan pupuk kaya Nitrogen (N) untuk membentuk daun dan batang yang kokoh.\n\n"
-                . "2. Fase Generatif (Mulai Muncul Bunga & Buah):\n"
-                . "   • Ganti ke pupuk tinggi Fosfor (P) dan Kalium (K) seperti NPK berimbang (16-16-16) atau pupuk cair organik untuk memacu pembungaan.\n"
-                . "   • Sangat penting: Berikan asupan Kalsium (Ca) dan Boron secara berkala untuk mencegah busuk pantat buah dan membuat kulit tomat tebal tidak pecah.\n\n"
-                . "3. Tips Aplikasi:\n"
-                . "   • Larutkan pupuk organik cair seminggu sekali dan kocor ke tanah di pagi hari (hindari terkena bunga langsung).";
-
-            $rekomendasi = $products->filter(fn($p) => str_contains(strtolower($p->name), 'pupuk') || str_contains(strtolower($p->name), 'media'));
-        }
-
-        // -------------------------------------------------------------
-        // KASUS 3: Rekomendasi Pupuk Khusus Cabai
-        // -------------------------------------------------------------
-        elseif (str_contains($q, 'pupuk') && (str_contains($q, 'cabai') || str_contains($q, 'cabe'))) {
-            $jawaban = "Halo Sahabat Tani! 🌶️ Pemupukan tanaman cabai yang tepat agar buah lebat dan pedas maksimal:\n\n"
-                . "1. Saat Awal Tanam: Berikan pupuk dasar media tanam organik gembur dengan kandungan nitrogen sedang.\n"
-                . "2. Saat Berbunga (Umur 40+ hari): Kocor pupuk berkadar Kalium dan Fosfor tinggi seminggu sekali agar bunga tidak rontok diterpa angin atau hujan.\n"
-                . "3. Nutrisi Mikro Hayati: Gunakan pupuk organik hayati cair untuk menjaga kesuburan tanah dan menguatkan daya tahan tanaman dari penyakit keriting.";
-
-            $rekomendasi = $products->filter(fn($p) => str_contains(strtolower($p->name), 'pupuk') || str_contains(strtolower($p->name), 'cabai'));
-        }
-
-        // -------------------------------------------------------------
-        // KASUS 4: Pertanyaan Pupuk Secara Umum / Daun Kuning
-        // -------------------------------------------------------------
-        elseif (str_contains($q, 'pupuk') || str_contains($q, 'nutrisi') || str_contains($q, 'subur') || str_contains($q, 'kuning')) {
-            $jawaban = "Halo Sahabat Tani! 🌿 Nutrisi yang tepat adalah kunci tanaman sehat dan panen berlimpah:\n\n"
-                . "1. Untuk Daun Menguning: Daun bawah menguning pucat menandakan tanaman kekurangan Nitrogen (N). Berikan pupuk organik hayati atau kompos matang.\n"
-                . "2. Untuk Bunga Rontok / Tidak Mau Berbuah: Tanaman kekurangan Kalium (K) dan Fosfor (P). Kurangi pupuk nitrogen dan tingkatkan kalium.\n"
-                . "3. Kiat Pemupukan Aman: Berikan pupuk di pagi hari saat tanah lembap. Jangan menabur pupuk kimia langsung mengenai batang pokok tanaman.";
-
-            $rekomendasi = $products->filter(fn($p) => str_contains(strtolower($p->name), 'pupuk') || str_contains(strtolower($p->name), 'media'));
-        }
-
-        // -------------------------------------------------------------
-        // KASUS 5: Masalah Hama (Kutu Daun, Keriting, Ulat, Jamur)
-        // -------------------------------------------------------------
-        elseif (str_contains($q, 'hama') || str_contains($q, 'kutu') || str_contains($q, 'keriting') || str_contains($q, 'ulat') || str_contains($q, 'semut') || str_contains($q, 'jamur') || str_contains($q, 'bercak')) {
-            $jawaban = "Halo Sahabat Tani! 🐛 Solusi pengendalian hama dan penyakit daun:\n\n"
-                . "1. Daun Keriting & Kutu Kebul / Thrips: Hama bersembunyi di balik daun menghisap cairan. Semprotkan larutan sabun cuci piring (1 sdt per liter air) atau ekstrak daun mimba/bawang putih di sore hari.\n"
-                . "2. Jamur & Bercak Daun Cokelat: Pangkas daun yang terinfeksi berat dan buang jauh dari tanaman. Hindari menyiram tanaman pada bagian daun di malam hari.\n"
-                . "3. Ulat Pemakan Daun: Lakukan pembersihan manual di pagi hari dan jaga kebersihan gulma di sekitar pot.";
-
-            $rekomendasi = $products->filter(fn($p) => str_contains(strtolower($p->name), 'pupuk') || str_contains(strtolower($p->name), 'media'));
-        }
-
-        // -------------------------------------------------------------
-        // KASUS 6: Pertanyaan Out-of-Domain: Universitas Udayana / Kampus / Lokasi
-        // -------------------------------------------------------------
-        elseif (str_contains($q, 'udayana') || str_contains($q, 'unud')) {
-            $jawaban = "Halo! 🎓 **Universitas Udayana (UNUD)** adalah perguruan tinggi negeri tertua di Provinsi **Bali, Indonesia**.\n\n"
-                . "📍 Kampus Universitas Udayana berlokasi di:\n"
-                . "1. Kampus Utama Bukit Jimbaran: Jl. Raya Kampus UNUD, Jimbaran, Kec. Kuta Selatan, Kabupaten Badung, Bali.\n"
-                . "2. Kampus Sudirman: Jl. P.B. Sudirman, Dangin Puri, Kec. Denpasar Barat, Kota Denpasar, Bali.\n\n"
-                . "🌱 *Catatan dari TaniAI:* Sebagai asisten cerdas TaniMart, saya juga siap membantu Anda seputar budidaya tanaman, benih unggul, pupuk, dan marketplace TaniMart. Jika ada hal seputar kebun yang ingin ditanyakan, silakan ya!";
-            $rekomendasi = collect();
-        }
-
-        // -------------------------------------------------------------
-        // KASUS 7: Cara Menjual Produk di TaniMart
-        // -------------------------------------------------------------
-        elseif (str_contains($q, 'cara jual') || str_contains($q, 'jual produk') || str_contains($q, 'jual barang') || str_contains($q, 'buka toko') || str_contains($q, 'jualan')) {
-            $jawaban = "Halo Sahabat Tani! 🌾 Menjual hasil kebun atau perlengkapan tani di TaniMart sangat mudah:\n\n"
-                . "1. Masuk (Login) ke akun TaniMart Anda (atau daftar jika belum punya).\n"
-                . "2. Klik menu **'➕ Jual Produk'** di bar navigasi atas.\n"
-                . "3. Isi formulir produk: Nama barang, kategori (Bibit, Pupuk, Media Tanam, Hasil Panen, dll), harga per satuan (kg/pack/pcs), stok, dan kota Anda.\n"
-                . "4. Unggah foto produk atau pilih ikon emoji yang cocok, lalu klik Simpan.\n"
-                . "5. Produk Anda langsung aktif di pasar dan dapat dikelola statusnya di menu **'📦 Produk Saya'**!";
-            $rekomendasi = collect();
-        }
-
-        // -------------------------------------------------------------
-        // KASUS 8: Apa itu TaniMart / Cara Belanja
-        // -------------------------------------------------------------
-        elseif (str_contains($q, 'apa itu tanimart') || str_contains($q, 'tentang tanimart') || str_contains($q, 'cara beli') || str_contains($q, 'cara belanja')) {
-            $jawaban = "Halo! 🌱 **TaniMart** adalah platform marketplace pertanian modern di Indonesia yang menghubungkan petani, penghobi kebun, dan pembeli secara langsung.\n\n"
-                . "Keunggulan TaniMart:\n"
-                . "• Belanja Kebutuhan Tani: Benih sayur, pupuk hayati, media tanam siap pakai, pot terracotta, dan alat berkebun.\n"
-                . "• Dukungan Petani Lokal: Pengguna bisa mendaftar dan langsung menjual hasil panennya sendiri.\n"
-                . "• Asisten AI TaniAI: Konsultasi gratis seputar perawatan tanaman dan rekomendasi produk yang tepat.\n\n"
-                . "Untuk berbelanja, cukup klik tombol '+' pada produk di Beranda untuk memasukkan ke keranjang, lalu lanjut ke menu Checkout!";
-            $rekomendasi = $products->take(2);
-        }
-
-        // -------------------------------------------------------------
-        // KASUS 9: Media Tanam & Pot
-        // -------------------------------------------------------------
-        elseif (str_contains($q, 'media') || str_contains($q, 'tanah') || str_contains($q, 'pot') || str_contains($q, 'drainase')) {
-            $jawaban = "Halo Sahabat Tani! 🪴 Kunci tanaman sehat berakar kuat ada pada media tanam yang gembur:\n\n"
-                . "1. Formula Media Tanam Gembur: Campurkan tanah subur gembur, sekam bakar/mentah, dan pupuk kandang/kompos matang (rasio 1:1:1).\n"
-                . "2. Lubang Drainase Pot: Pastikan pot memiliki lubang air yang cukup di bagian dasar agar kelebihan air dapat mengalir lancar dan mencegah busuk akar.\n"
-                . "3. Pot Terracotta: Pot berbahan tanah liat sangat direkomendasikan karena memiliki pori-pori alami yang menjaga suhu akar tetap sejuk.";
-
-            $rekomendasi = $products->filter(fn($p) => str_contains(strtolower($p->name), 'media') || str_contains(strtolower($p->name), 'pot'));
-        }
-
-        // -------------------------------------------------------------
-        // KASUS 10: Semai Benih & Bibit
-        // -------------------------------------------------------------
-        elseif (str_contains($q, 'semai') || str_contains($q, 'bibit') || str_contains($q, 'benih') || str_contains($q, 'tunas')) {
-            $jawaban = "Halo Sahabat Tani! 🌱 Tips menyemai benih agar cepat berkecambah dan tidak mudah mati:\n\n"
-                . "1. Rendam Benih: Rendam benih dalam air hangat suam-suam kuku selama 2-3 jam sebelum ditanam untuk mempercepat masa bertunas.\n"
-                . "2. Media Semai Halus: Gunakan media tanam yang halus dan gembur (misal campuran cocopeat dan kompos halus).\n"
-                . "3. Kelembapan Stabil: Semprot air halus (spray) setiap pagi. Tempatkan di tempat teduh sampai kecambah muncul, lalu segera kenalkan ke sinar matahari pagi agar batang tidak kurus.";
-
-            $rekomendasi = $products->filter(fn($p) => str_contains(strtolower($p->name), 'bibit') || str_contains(strtolower($p->name), 'media'));
-        }
-
-        // -------------------------------------------------------------
-        // KASUS 11: Salam / Sapaan
-        // -------------------------------------------------------------
-        elseif (str_contains($q, 'halo') || str_contains($q, 'hai') || str_contains($q, 'pagi') || str_contains($q, 'siang') || str_contains($q, 'malam') || str_contains($q, 'assalamualaikum')) {
-            $jawaban = "Halo Sahabat Tani! 🌱 Senang sekali bisa membantu Anda hari ini.\n\n"
-                . "Saya adalah **TaniAI**, konsultan tanaman pintar dari TaniMart. Anda bisa berkonsultasi seputar:\n"
-                . "• Masalah tanaman layu, daun kuning, atau buah busuk\n"
-                . "• Rekomendasi pupuk yang tepat untuk tanaman Anda\n"
-                . "• Tips meracik media tanam dan menyemai benih\n"
-                . "• Produk pertanian yang tersedia di pasar TaniMart\n\n"
-                . "Apa yang sedang terjadi dengan tanaman Anda di rumah?";
-            $rekomendasi = $products->take(2);
-        }
-
-        // -------------------------------------------------------------
-        // KASUS 12: Pertanyaan Umum Lainnya
-        // -------------------------------------------------------------
-        else {
-            $jawaban = "Halo Sahabat Tani! 🌱 Menanggapi pertanyaan Anda:\n\n"
-                . "Dalam merawat tanaman di iklim tropis, terdapat 3 faktor utama yang perlu diperhatikan:\n"
-                . "1. Kebutuhan Cahaya: Pastikan tanaman mendapatkan sinar matahari pagi minimal 4-6 jam sehari.\n"
-                . "2. Pengaturan Siram: Siram saat permukaan tanah terasa mulai mengering. Siram di pangkal tanah, bukan pada daun atau bunga.\n"
-                . "3. Nutrisi Berkelanjutan: Berikan nutrisi organik cair atau kompos secara rutin setiap 1-2 minggu sekali.\n\n"
-                . "Jika ada gejala spesifik pada tanaman Anda (misal daun menguning, ada bintik putih, buah busuk, atau batang layu), ceritakan lebih rinci ya agar saya bisa mendiagnosisnya lebih akurat!";
-            $rekomendasi = $products->take(2);
-        }
-
-        // Tambahkan rekomendasi produk yang relevan dari database TaniMart jika ada
-        if ($rekomendasi->isNotEmpty()) {
-            $jawaban .= "\n\n🛒 Rekomendasi produk di pasar TaniMart yang relevan:\n";
-            foreach ($rekomendasi->take(2) as $item) {
-                $jawaban .= "• {$item->name} (Rp" . number_format($item->price, 0, ',', '.') . "/{$item->unit})\n";
+        // Susun riwayat dengan aturan role bergantian (user <-> model) yang wajib bagi Gemini API
+        $contents = [];
+        foreach (array_slice($riwayat, -8) as $msg) {
+            $role = (($msg['role'] ?? '') === 'user') ? 'user' : 'model';
+            $text = trim((string) ($msg['content'] ?? ''));
+            if ($text === '') {
+                continue;
             }
-            $jawaban .= "Anda bisa langsung menambahkannya ke keranjang di Beranda TaniMart!";
+
+            if (!empty($contents) && $contents[count($contents) - 1]['role'] === $role) {
+                $contents[count($contents) - 1]['parts'][0]['text'] .= "\n\n" . $text;
+            } else {
+                $contents[] = [
+                    'role' => $role,
+                    'parts' => [['text' => $text]],
+                ];
+            }
         }
 
-        return $jawaban;
+        // Gemini mensyaratkan turn pertama ber-role 'user'
+        while (!empty($contents) && $contents[0]['role'] !== 'user') {
+            array_shift($contents);
+        }
+
+        if (!empty($contents) && $contents[count($contents) - 1]['role'] === 'user') {
+            $contents[count($contents) - 1]['parts'][0]['text'] .= "\n\n" . $pertanyaan;
+        } else {
+            $contents[] = [
+                'role' => 'user',
+                'parts' => [['text' => $pertanyaan]],
+            ];
+        }
+
+        try {
+            $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}";
+
+            $response = Http::acceptJson()
+                ->timeout(25)
+                ->post($url, [
+                    'system_instruction' => [
+                        'parts' => [
+                            ['text' => $systemInstruction],
+                        ],
+                    ],
+                    'contents' => $contents,
+                    'generationConfig' => [
+                        'temperature' => 0.65,
+                        'topP' => 0.9,
+                        'maxOutputTokens' => 2048,
+                    ],
+                ]);
+
+            if ($response->successful()) {
+                $text = $response->json('candidates.0.content.parts.0.text');
+                if (is_string($text) && trim($text) !== '') {
+                    return trim($text);
+                }
+            }
+
+            Log::warning("Gemini API ({$model}) warning: " . $response->status() . ' - ' . $response->body());
+        } catch (\Throwable $e) {
+            Log::error("Gemini API ({$model}) error: " . $e->getMessage());
+        }
+
+        return null;
     }
 
     /**
-     * Reset riwayat percakapan
+     * Mesin Agronomi Cerdas TaniMart (sadar konteks percakapan & katalog real-time).
+     */
+    protected function generateSmartLocalResponse(string $pertanyaan, array $riwayat, Collection $products): string
+    {
+        $q = mb_strtolower($pertanyaan);
+        $contextText = $this->extractRecentContext($riwayat);
+        $activeCrop = $this->detectCrop($q) ?? $this->detectCrop($contextText);
+
+        // Jika pertanyaan bersifat lanjutan ("obatnya apa", "dosisnya", "caranya"), gabungkan konteks tanaman/topik terakhir
+        $isFollowUp = $this->isFollowUpQuery($q);
+        $effectiveQuery = $isFollowUp && $contextText !== ''
+            ? $q . ' ' . $contextText
+            : $q;
+
+        // 1. Cek apakah pengguna mencari/menanyakan produk atau harga langsung dari pasar TaniMart
+        if ($this->isMarketplaceSearchIntent($q)) {
+            return $this->buildMarketplaceSearchAnswer($q, $activeCrop, $products);
+        }
+
+        // 2. Cek intent spesifik agronomi & panduan platform berdasarkan skor kecocokan tertinggi
+        $topic = $this->matchBestTopic($effectiveQuery, $q, $activeCrop);
+
+        if ($topic !== null) {
+            $answer = $topic['answer'];
+            $rekomendasi = $this->findRelevantProducts(
+                $products,
+                $topic['product_keywords'],
+                $q,
+                $activeCrop
+            );
+
+            return $this->appendProductRecommendations($answer, $rekomendasi);
+        }
+
+        // 3. Jika belum cocok topik spesifik, cek apakah menyebut nama produk/kata kunci katalog
+        $directMatches = $this->findRelevantProducts($products, [], $q, $activeCrop);
+        if ($directMatches->isNotEmpty() && $this->containsAny($q, ['tanam', 'rawat', 'pupuk', 'bibit', 'benih', 'pot', 'media', 'kebun', 'sayur', 'buah', 'tani', 'panen', 'daun', 'akar', 'batang', 'bunga'])) {
+            $cropLabel = $activeCrop ? ucfirst($activeCrop) : 'tanaman Anda';
+            $answer = "Halo Sahabat Tani! 🌱 Berikut panduan dasar merawat **{$cropLabel}** agar tumbuh sehat dan produktif:\n\n"
+                . "**☀️ 1. Cahaya & Lokasi**\n"
+                . "• Pastikan tanaman mendapat sinar matahari pagi minimal 4–6 jam/hari. Untuk bibit baru semai, beri naungan tipis agar tidak layu terik.\n\n"
+                . "**💧 2. Penyiraman Teratur**\n"
+                . "• Cek kelembapan tanah dengan jari (kedalaman 2–3 cm). Siram di pangkal media tanam saat mulai mengering, hindari genangan air.\n\n"
+                . "**🌿 3. Nutrisi & Media Tanam**\n"
+                . "• Gunakan media tanam gembur (tanah + kompos + sekam bakar) dan beri pupuk organik cair atau NPK berimbang setiap 1–2 minggu sekali.";
+
+            return $this->appendProductRecommendations($answer, $directMatches);
+        }
+
+        // 4. Cek sapaan
+        if ($this->containsAny($q, ['halo', 'hai', 'hello', 'selamat pagi', 'selamat siang', 'selamat sore', 'selamat malam', 'assalamualaikum', 'permisi', 'pagi', 'siang', 'malam'])) {
+            $answer = "Halo Sahabat Tani! 🌱 Senang bisa membantu Anda hari ini.\n\n"
+                . "Saya **TaniAI**, asisten konsultasi pertanian di TaniMart. Anda bisa menanyakan:\n"
+                . "• **Diagnosis Masalah Tanaman**: Daun menguning, keriting, bercak, busuk buah, atau layu mendadak.\n"
+                . "• **Pengendalian Hama**: Kutu daun, kutu kebul, ulat, lalat buah, dan pestisida nabati.\n"
+                . "• **Pemupukan & Media Tanam**: Racikan media tanam, dosis NPK/POC, hingga sistem hidroponik.\n"
+                . "• **Cari Produk di TaniMart**: Cek ketersediaan benih, pupuk, pot, dan hasil panen segar.\n\n"
+                . "Ceritakan kondisi tanaman atau kebutuhan kebun Anda sekarang, ya!";
+
+            return $this->appendProductRecommendations($answer, $products->take(2));
+        }
+
+        // 5. Jika pertanyaan di luar topik pertanian & TaniMart
+        if ($this->isClearlyOutOfDomain($q)) {
+            return "Maaf Sahabat Tani, saya **TaniAI** yang dirancang khusus untuk membantu seputar **pertanian, berkebun, perawatan tanaman, hama/penyakit, serta belanja & berjualan di TaniMart**. 🌱\n\n"
+                . "Ada masalah dengan tanaman di rumah atau sedang mencari bibit/pupuk tertentu di pasar TaniMart? Silakan tanyakan ya!";
+        }
+
+        // 6. Fallback agronomi umum yang tetap informatif & ramah
+        $cropText = $activeCrop ? " untuk tanaman **" . ucfirst($activeCrop) . "**" : '';
+        $answer = "Halo Sahabat Tani! 🌱 Untuk membantu menganalisis kondisi{$cropText} secara lebih akurat, perhatikan 3 pilar utama perawatan berikut:\n\n"
+            . "**🔍 1. Cek Kondisi Media & Akar**\n"
+            . "• Pastikan pot atau bedengan tidak tergenang air. Media tanam yang padat membuat akar sulit bernapas dan memicu busuk akar.\n\n"
+            . "**🛠️ 2. Pengaturan Air & Cahaya**\n"
+            . "• Siram di pagi/sore hari langsung ke tanah (hindari membasahi daun di malam hari agar tidak memicu jamur).\n\n"
+            . "**🌿 3. Pemupukan Seimbang**\n"
+            . "• Gunakan pupuk kaya Nitrogen di fase pertumbuhan daun, lalu beralih ke Fosfor & Kalium saat mulai berbunga dan berbuah.\n\n"
+            . "💡 *Tips:* Ceritakan gejala spesifik yang terlihat (misal: warna daun, ada bercak, jenis tanaman, atau umurnya) supaya saya bisa memberi diagnosis yang tepat!";
+
+        return $this->appendProductRecommendations($answer, $directMatches->isNotEmpty() ? $directMatches : $products->take(2));
+    }
+
+    /**
+     * Ambil ringkasan teks dari beberapa pesan terakhir agar percakapan berkesinambungan.
+     */
+    protected function extractRecentContext(array $riwayat): string
+    {
+        $recent = array_slice($riwayat, -4);
+        $texts = [];
+
+        foreach ($recent as $msg) {
+            if (!empty($msg['content'])) {
+                $texts[] = mb_strtolower((string) $msg['content']);
+            }
+        }
+
+        return implode(' ', $texts);
+    }
+
+    /**
+     * Deteksi jenis tanaman yang disebut pengguna.
+     */
+    protected function detectCrop(string $text): ?string
+    {
+        $crops = [
+            'cabai' => ['cabai', 'cabe', 'rawit', 'keriting merah'],
+            'tomat' => ['tomat'],
+            'selada' => ['selada', 'lettuce'],
+            'kangkung' => ['kangkung'],
+            'bayam' => ['bayam'],
+            'sawi' => ['sawi', 'pakcoy', 'pokcoy', 'caisim'],
+            'bawang' => ['bawang merah', 'bawang putih', 'daun bawang', 'bawang'],
+            'terong' => ['terong', 'terung'],
+            'timun' => ['timun', 'mentimun'],
+            'padi' => ['padi', 'gabah'],
+            'jagung' => ['jagung'],
+            'stroberi' => ['stroberi', 'strawberry'],
+            'jeruk' => ['jeruk', 'lemon', 'nipis'],
+            'mangga' => ['mangga'],
+            'anggrek' => ['anggrek'],
+            'monstera' => ['monstera', 'aglonema', 'aglaonema', 'tanaman hias'],
+        ];
+
+        foreach ($crops as $cropName => $aliases) {
+            if ($this->containsAny($text, $aliases)) {
+                return $cropName;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Deteksi apakah pesan merupakan pertanyaan lanjutan.
+     */
+    protected function isFollowUpQuery(string $q): bool
+    {
+        if (mb_strlen($q) <= 45 && $this->containsAny($q, [
+            'obatnya', 'solusinya', 'caranya', 'dosis', 'takaran', 'berapa', 'kapan',
+            'terus', 'lalu', 'setelah itu', 'selain itu', 'ada lagi', 'kenapa ya',
+            'rekomendasinya', 'pakai apa', 'beli apa', 'bagusnya pakai apa',
+        ])) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Deteksi intent pencarian produk atau tanya stok/harga di pasar TaniMart.
+     */
+    protected function isMarketplaceSearchIntent(string $q): bool
+    {
+        return $this->containsAny($q, [
+            'ada jual', 'jual ', 'cari produk', 'produk yang cocok', 'produk apa',
+            'rekomendasi produk', 'harga ', 'stok ', 'beli dimana', 'mau beli',
+            'di tanimart', 'katalog', 'produk termurah', 'paling murah',
+        ]) && !$this->containsAny($q, ['cara jual', 'cara daftar jual', 'cara buka toko']);
+    }
+
+    /**
+     * Bangun jawaban langsung dari database produk TaniMart.
+     */
+    protected function buildMarketplaceSearchAnswer(string $q, ?string $activeCrop, Collection $products): string
+    {
+        if ($products->isEmpty()) {
+            return "Saat ini belum ada produk aktif dengan stok tersedia di pasar TaniMart. Silakan cek kembali beberapa saat lagi atau kunjungi [Pasar TaniMart](/#produk).";
+        }
+
+        // Jika pengguna mencari produk termurah
+        if ($this->containsAny($q, ['termurah', 'paling murah', 'murah'])) {
+            $cheapest = $products->sortBy('price')->take(4);
+            $lines = "Berikut **4 produk termurah yang tersedia** di pasar TaniMart saat ini:\n\n";
+            foreach ($cheapest as $item) {
+                $lines .= "• [{$item->name}](/produk/{$item->slug}) — **Rp"
+                    . number_format($item->price, 0, ',', '.') . "/{$item->unit}**"
+                    . " (Stok: {$item->stock}, Toko: " . ($item->user->name ?? 'Mitra TaniMart') . ")\n";
+            }
+            $lines .= "\nKlik nama produk di atas untuk melihat detail atau langsung memasukkannya ke keranjang!";
+            return $lines;
+        }
+
+        $matched = $this->findRelevantProducts($products, [], $q, $activeCrop, 4);
+
+        if ($matched->isNotEmpty()) {
+            $lines = "Berikut produk di pasar **TaniMart** yang paling sesuai dengan pencarian Anda:\n\n";
+            foreach ($matched as $item) {
+                $lines .= "• [{$item->name}](/produk/{$item->slug}) [{$item->category}] — **Rp"
+                    . number_format($item->price, 0, ',', '.') . "/{$item->unit}**"
+                    . " (Stok: {$item->stock}, Lokasi: " . ($item->location ?? 'Indonesia') . ")\n";
+            }
+            $lines .= "\nAnda bisa klik nama produk di atas untuk melihat detail, rating pembeli, atau langsung chat penjualnya!";
+            return $lines;
+        }
+
+        $sample = $products->take(4);
+        $lines = "Produk spesifik yang Anda sebutkan belum ditemukan di stok aktif saat ini. Namun berikut produk yang tersedia di pasar **TaniMart**:\n\n";
+        foreach ($sample as $item) {
+            $lines .= "• [{$item->name}](/produk/{$item->slug}) — **Rp"
+                . number_format($item->price, 0, ',', '.') . "/{$item->unit}** (Stok: {$item->stock})\n";
+        }
+        $lines .= "\nCoba gunakan fitur pencarian di bagian atas halaman untuk menelusuri seluruh katalog!";
+        return $lines;
+    }
+
+    /**
+     * Peta topik agronomi & panduan TaniMart berbasis skor kecocokan.
+     */
+    protected function matchBestTopic(string $effectiveQuery, string $rawQuery, ?string $activeCrop): ?array
+    {
+        $topics = [
+            // 1. Daun keriting & kutu kebul / thrips
+            [
+                'keywords' => ['keriting', 'menggulung', 'kerdil', 'kutu kebul', 'thrips', 'tungau', 'vektor', 'virus kuning', 'gemini'],
+                'weight' => 4,
+                'product_keywords' => ['pupuk', 'hayati', 'semprot', 'nabati', 'cabai'],
+                'answer' => "Halo Sahabat Tani! 🐛 **Daun keriting, menggulung, atau kerdil** (sering terjadi pada cabai/tomat) umumnya disebabkan serangan hama penghisap seperti **Thrips, Tungau, atau Kutu Kebul**.\n\n"
+                    . "**🔍 Ciri-Ciri Gejala:**\n"
+                    . "• Daun muda melengkung ke atas/bawah, menebal, atau kaku.\n"
+                    . "• Di balik daun terdapat serangga kecil putih/kuning atau bercak keperakan.\n\n"
+                    . "**🛠️ Langkah Penanganan Cepat:**\n"
+                    . "1. **Pemangkasan**: Petik dan musnahkan pucuk yang keriting parah agar tidak menular.\n"
+                    . "2. **Semprot Pestisida Nabati**: Semprot balik daun di sore hari dengan larutan ekstrak bawang putih + daun mimba atau air sabun cair lembut (1 sdt per 1 liter air) setiap 3 hari sekali.\n"
+                    . "3. **Kuatkan Imunitas Tanaman**: Berikan pupuk organik cair/hayati dan kalsium agar tunas baru tumbuh sehat.\n\n"
+                    . "**🛡️ Pencegahan:**\n"
+                    . "• Pasang perangkap kuning (*yellow sticky trap*) di sekitar tanaman dan jaga gulma tetap bersih.",
+            ],
+
+            // 2. Daun menguning (klorosis / kurang nitrogen / overwatering)
+            [
+                'keywords' => ['kuning', 'menguning', 'klorosis', 'pucat'],
+                'weight' => 3,
+                'product_keywords' => ['pupuk', 'nutrisi', 'media', 'kompos'],
+                'answer' => "Halo Sahabat Tani! 🌿 **Daun menguning (klorosis)** pada" . ($activeCrop ? " tanaman **{$activeCrop}**" : " tanaman") . " bisa disebabkan oleh beberapa hal utama:\n\n"
+                    . "**🔍 Diagnosis Penyebab:**\n"
+                    . "1. **Daun tua bagian bawah menguning merata**: Tanaman kekurangan **Nitrogen (N)**.\n"
+                    . "2. **Tulang daun tetap hijau tapi sela daun menguning**: Kekurangan unsur mikro **Magnesium (Mg) atau Besi (Fe)**.\n"
+                    . "3. **Daun kuning disertai layu & tanah becek**: Kelebihan air (*overwatering*) yang membuat akar membusuk.\n\n"
+                    . "**🛠️ Solusi Penanganan:**\n"
+                    . "• Periksa lubang drainase pot dan kurangi frekuensi siram jika media masih basah.\n"
+                    . "• Berikan pupuk kaya Nitrogen (kompos matang, pupuk kandang, atau pupuk organik cair/NPK berimbang) pada pagi hari.\n"
+                    . "• Jika pH tanah terlalu asam, taburkan sedikit kapur dolomit di permukaan media.",
+            ],
+
+            // 3. Busuk buah / antraknosa (patek) / blossom-end rot
+            [
+                'keywords' => ['busuk buah', 'pantat hitam', 'ujung buah', 'patek', 'antraknosa', 'busuk', 'hitam', 'berair'],
+                'weight' => 4,
+                'product_keywords' => ['pupuk', 'dolomit', 'kalsium', 'pot', 'media'],
+                'answer' => "Halo Sahabat Tani! 🍅 **Buah busuk atau bercak hitam melingkar** umumnya dipicu dua masalah berbeda:\n\n"
+                    . "**🔍 Bedakan Penyebabnya:**\n"
+                    . "1. **Busuk Ujung Buah (*Blossom-End Rot*)**: Bagian bawah buah menghitam & cekung (sering pada tomat). Penyebabnya kekurangan **Kalsium (Ca)** dan penyiraman yang tidak stabil.\n"
+                    . "2. **Antraknosa / Patek (Jamur)**: Bercak hitam cekung berair yang makin melebar terutama saat musim hujan.\n\n"
+                    . "**🛠️ Langkah Penyelamatan:**\n"
+                    . "• Segera petik & buang jauh buah yang terinfeksi agar spora jamur tidak menyebar.\n"
+                    . "• Tambahkan asupan Kalsium (dolomit atau pupuk kalsium) dan jaga jadwal siram tetap konsisten.\n"
+                    . "• Pangkas daun bagian bawah supaya sirkulasi udara lancar dan kelembapan di sekitar buah berkurang.",
+            ],
+
+            // 4. Layu mendadak / busuk akar / damping off
+            [
+                'keywords' => ['layu', 'busuk akar', 'busuk batang', 'mati mendadak', 'rebah semai', 'overwatering'],
+                'weight' => 4,
+                'product_keywords' => ['media', 'sekam', 'pot', 'pupuk'],
+                'answer' => "Halo Sahabat Tani! ⚠️ **Tanaman layu mendadak** padahal tanah basah biasanya menandakan gangguan pada sistem perakaran:\n\n"
+                    . "**🔍 Kemungkinan Penyebab:**\n"
+                    . "1. **Busuk Akar (*Phytophthora / Pythium*)**: Media tanam terlalu padat dan becek sehingga akar kekurangan oksigen.\n"
+                    . "2. **Layu Bakteri / Layu Fusarium**: Patogen menyumbat pembuluh air di batang.\n\n"
+                    . "**🛠️ Langkah Penyelamatan:**\n"
+                    . "• Cek akar: jika cokelat lembek dan berbau, segera ganti dengan media tanam baru yang sangat gembur (campuran tanah, sekam bakar, dan kompos 1:1:1).\n"
+                    . "• Pastikan pot memiliki lubang drainase lancar dan tidak diletakkan di tatakan berisi genangan air.\n"
+                    . "• Untuk tanaman yang terkena layu bakteri parah (pembuluh batang kecokelatan bila dipotong), sebaiknya isolasi/cabut agar tidak menular ke pot lain.",
+            ],
+
+            // 5. Bunga/buah rontok atau sulit berbuah
+            [
+                'keywords' => ['rontok', 'gugur', 'tidak berbuah', 'susah berbuah', 'belum berbunga', 'susah berbunga'],
+                'weight' => 4,
+                'product_keywords' => ['pupuk', 'nutrisi', 'pot'],
+                'answer' => "Halo Sahabat Tani! 🌸 **Bunga rontok atau tanaman lambat berbuah** sering terjadi karena ketidakseimbangan nutrisi dan stres lingkungan:\n\n"
+                    . "**🔍 Penyebab Umum:**\n"
+                    . "• Terlalu banyak pupuk Nitrogen (daun lebat, tapi bunga enggan muncul).\n"
+                    . "• Kekurangan unsur **Fosfor (P), Kalium (K), dan Boron** untuk menguatkan tangkai bunga.\n"
+                    . "• Kekeringan sesaat atau kurang sinar matahari.\n\n"
+                    . "**🛠️ Cara Mengatasinya:**\n"
+                    . "1. Kurangi pupuk daun/Nitrogen tinggi, beralih ke pupuk generatif (NPK berimbang atau pupuk organik cair kaya Kalium & Fosfor seperti ekstrak kulit pisang).\n"
+                    . "2. Siram secara konsisten di pagi hari agar tanah tetap lembap stabil.\n"
+                    . "3. Pangkas tunas air yang tumbuh di ketiak batang bawah agar nutrisi fokus ke pembentukan bunga dan buah.",
+            ],
+
+            // 6. Hama spesifik (kutu putih, aphids, ulat, lalat buah, siput, semut)
+            [
+                'keywords' => ['hama', 'kutu putih', 'kutu daun', 'aphid', 'ulat', 'lalat buah', 'belalang', 'siput', 'bekicot', 'semut', 'bercak putih', 'jamur'],
+                'weight' => 3,
+                'product_keywords' => ['pupuk', 'semprot', 'alat', 'cabai'],
+                'answer' => "Halo Sahabat Tani! 🛡️ Berikut panduan mengendalikan **hama & jamur tanaman** secara aman dan efektif:\n\n"
+                    . "**1. Kutu Putih / Kutu Daun / Semut:**\n"
+                    . "• Bersihkan koloni dengan semprotan air bertekanan sedang, lalu semprot larutan **1 sdt sabun cuci piring + 1 sdt minyak goreng/mimba dalam 1 liter air** di sore hari.\n\n"
+                    . "**2. Ulat Daun & Ulat Buah:**\n"
+                    . "• Ambil manual di pagi hari saat ulat aktif, dan semprot rendaman bawang putih + cabai rawit ke permukaan daun.\n\n"
+                    . "**3. Lalat Buah (Penyebab Buah Berulat):**\n"
+                    . "• Bungkus bakal buah dengan plastik/kertas pelindung atau pasang botol perangkap berumpan metil eugenol/ekstrak kemangi.\n\n"
+                    . "**4. Bercak Jamur / Embun Tepung:**\n"
+                    . "• Pangkas daun berbercak putih/cokelat, jemur tanaman di sinar matahari pagi, dan hindari menyiram daun pada sore/malam hari.",
+            ],
+
+            // 7. Hidroponik
+            [
+                'keywords' => ['hidroponik', 'ab mix', 'rockwool', 'tds', 'ppm', 'netpot', 'nft', 'wick'],
+                'weight' => 5,
+                'product_keywords' => ['selada', 'sayuran', 'nutrisi', 'pupuk'],
+                'answer' => "Halo Sahabat Hidroponik! 💧 Kunci sukses menanam sistem **hidroponik** (seperti selada, pakcoy, kangkung) terletak pada 3 parameter berikut:\n\n"
+                    . "**📊 1. Kepekatan Nutrisi (PPM / AB Mix):**\n"
+                    . "• **Masa Semai (daun sejati)**: 300–400 PPM.\n"
+                    . "• **Sayuran Daun Dewasa**: 800–1.100 PPM.\n"
+                    . "• **Tanaman Buah (Tomat/Cabai)**: 1.400–2.000 PPM.\n\n"
+                    . "**⚖️ 2. pH Air Ideal:**\n"
+                    . "• Jaga pH larutan nutrisi di rentang **5.5 – 6.5** agar akar dapat menyerap nutrisi secara maksimal.\n\n"
+                    . "**☀️ 3. Suhu Air & Cahaya:**\n"
+                    . "• Hindari tandon air terkena matahari langsung (air hangat bikin oksigen turun dan akar mudah busuk). Pastikan tanaman mendapat sinar matahari minimal 5–6 jam/hari.",
+            ],
+
+            // 8. Pemupukan & Nutrisi
+            [
+                'keywords' => ['pupuk', 'nutrisi', 'npk', 'kompos', 'organik', 'poc', 'dosis', 'pemupukan'],
+                'weight' => 2,
+                'product_keywords' => ['pupuk', 'nutrisi', 'media'],
+                'answer' => "Halo Sahabat Tani! 🌿 Pemupukan yang tepat waktu dan tepat dosis membuat tanaman tumbuh subur tanpa risiko *over-dosis* (terbakar pupuk):\n\n"
+                    . "**1. Fase Pertumbuhan Awal (Vegetatif, 1–30 HST):**\n"
+                    . "• Fokus unsur **Nitrogen (N)** dan bahan organik untuk membentuk akar, batang, dan daun yang kokoh.\n\n"
+                    . "**2. Fase Berbunga & Berbuah (Generatif):**\n"
+                    . "• Fokus **Fosfor (P), Kalium (K), dan Kalsium** untuk memperbanyak bunga dan mencegah kerontokan.\n\n"
+                    . "**3. Cara Aplikasi Aman:**\n"
+                    . "• **Pupuk Organik Cair (POC)**: Encerkan sesuai takaran (umumnya 5–10 ml/liter air), kocor ke tanah setiap 7 hari di pagi hari.\n"
+                    . "• **Pupuk Butiran (NPK)**: Beri 1/2–1 sdt per pot sedang, letakkan melingkar berjarak 5–7 cm dari pangkal batang, lalu siram.",
+            ],
+
+            // 9. Media tanam & Pot
+            [
+                'keywords' => ['media tanam', 'racik media', 'tanah', 'pot', 'sekam', 'cocopeat', 'drainase', 'terracotta'],
+                'weight' => 3,
+                'product_keywords' => ['media', 'pot', 'sekam'],
+                'answer' => "Halo Sahabat Tani! 🪴 **Media tanam yang gembur dan pot berdrainase baik** adalah fondasi utama agar tanaman tidak mudah mati:\n\n"
+                    . "**🥣 Formula Media Tanam Ideal (Rasio 1 : 1 : 1):**\n"
+                    . "• **1 bagian Tanah Subur / Topsoil** (penopang akar)\n"
+                    . "• **1 bagian Sekam Bakar / Cocopeat** (membuat pori udara dan menjaga kelembapan)\n"
+                    . "• **1 bagian Kompos / Pupuk Kandang Matang** (sumber nutrisi awal)\n\n"
+                    . "**🪴 Tips Memilih Pot:**\n"
+                    . "• Pastikan ada beberapa lubang pembuangan air di dasar pot.\n"
+                    . "• Pot terracotta sangat bagus untuk tanaman yang tidak suka akar terlalu basah karena pori-porinya membantu sirkulasi udara akar.",
+            ],
+
+            // 10. Semai benih & pindah tanam
+            [
+                'keywords' => ['semai', 'menyemai', 'bibit', 'benih', 'kecambah', 'tunas', 'pindah tanam', 'kutilang', 'etiolasi'],
+                'weight' => 3,
+                'product_keywords' => ['benih', 'bibit', 'media', 'cabai', 'selada'],
+                'answer' => "Halo Sahabat Tani! 🌱 Panduan menyemai benih agar daya tumbuh tinggi dan bibit tidak kurus (*kutilang*):\n\n"
+                    . "**1. Persiapan Benih:**\n"
+                    . "• Rendam benih keras (seperti cabai/tomat) dalam air hangat kuku selama 2–3 jam; benih yang tenggelam biasanya bernas/baik.\n\n"
+                    . "**2. Penyemaian:**\n"
+                    . "• Gunakan media semai halus dan lembap (jangan terlalu basah). Tabur tipis atau tanam sedalam 0,5 cm.\n\n"
+                    . "**3. Cahaya Setelah Berkecambah:**\n"
+                    . "• Segera kenalkan pada sinar matahari pagi begitu benih pecah/keluar daun lembaga agar batang kokoh (tidak memanjang kurus).\n\n"
+                    . "**4. Pindah Tanam:**\n"
+                    . "• Pindahkan ke pot/lahan saat sudah muncul **3–4 helai daun sejati** pada sore hari agar tidak stres panas.",
+            ],
+
+            // 11. Cara berjualan di TaniMart
+            [
+                'keywords' => ['cara jual', 'jual produk', 'jual barang', 'buka toko', 'jualan', 'pasang produk'],
+                'weight' => 5,
+                'product_keywords' => [],
+                'answer' => "Halo Mitra Tani! 🌾 Cara menjual hasil panen atau perlengkapan pertanian di **TaniMart** sangat mudah:\n\n"
+                    . "1. Masuk (Login) ke akun TaniMart Anda.\n"
+                    . "2. Klik tombol **'+ Jual Produk'** di bagian kanan atas navbar.\n"
+                    . "3. Isi detail produk: Nama, kategori, harga jual, stok, satuan (kg/pack/pcs), kota lokasi, foto produk, dan deskripsi.\n"
+                    . "4. Klik **Publikasikan** — produk langsung tampil di pasar TaniMart!\n"
+                    . "5. Pantau pesanan masuk dari pembeli melalui menu **'Pesanan Masuk'** di navbar, proses pengemasan, lalu masukkan kurir & nomor resi.",
+            ],
+
+            // 12. Cara belanja, bayar & lacak pesanan di TaniMart
+            [
+                'keywords' => ['cara beli', 'cara belanja', 'checkout', 'metode bayar', 'metode pembayaran', 'bayar cod', 'bayar di tempat', 'lacak pesanan', 'pembatalan', 'batal pesanan', 'apa itu tanimart', 'tentang tanimart'],
+                'weight' => 5,
+                'product_keywords' => [],
+                'answer' => "Halo Sahabat Tani! 🛒 Berikut cara berbelanja & memantau pesanan di **TaniMart**:\n\n"
+                    . "1. **Pilih Produk**: Cari di Beranda atau klik produk untuk melihat stok, deskripsi, dan ulasan pembeli.\n"
+                    . "2. **Keranjang & Checkout**: Klik tombol tambah ke keranjang, centang produk yang ingin dibeli, lalu isi alamat & pilih metode pembayaran (**Transfer Bank**, **COD**, atau **QRIS / E-Wallet**).\n"
+                    . "3. **Pantau Status Ala Shopee**: Buka menu **'Pesanan Saya'** di navbar untuk melihat status *Belum Bayar*, *Dikemas*, *Dikirim* (lengkap dengan nomor resi), hingga *Selesai*.\n"
+                    . "4. **Beri Penilaian**: Setelah barang tiba dan dikonfirmasi *Pesanan Diterima*, kamu dapat memberi bintang 1–5 dan ulasan!",
+            ],
+        ];
+
+        $bestTopic = null;
+        $bestScore = 0;
+
+        foreach ($topics as $topic) {
+            $score = 0;
+            foreach ($topic['keywords'] as $kw) {
+                if ($this->matchesKeyword($rawQuery, $kw)) {
+                    $score += $topic['weight'] * 2; // kecocokan langsung di pertanyaan user berbobot lebih tinggi
+                } elseif ($this->matchesKeyword($effectiveQuery, $kw)) {
+                    $score += $topic['weight'];
+                }
+            }
+
+            if ($score > $bestScore) {
+                $bestScore = $score;
+                $bestTopic = $topic;
+            }
+        }
+
+        return $bestScore > 0 ? $bestTopic : null;
+    }
+
+    /**
+     * Cari produk aktif di database berdasarkan skor relevansi kata kunci.
+     */
+    protected function findRelevantProducts(
+        Collection $products,
+        array $topicKeywords,
+        string $query,
+        ?string $activeCrop,
+        int $limit = 3
+    ): Collection {
+        if ($products->isEmpty()) {
+            return collect();
+        }
+
+        $stopWords = [
+            'apa', 'yang', 'untuk', 'dan', 'atau', 'di', 'ke', 'dari', 'ini', 'itu',
+            'bagaimana', 'kenapa', 'mengapa', 'cara', 'saya', 'aku', 'kamu', 'ada',
+            'bisa', 'tolong', 'dong', 'ya', 'ga', 'gak', 'tidak', 'dengan', 'tanaman',
+            'tanimart', 'jual', 'beli', 'harga', 'stok', 'cocok', 'bagus', 'rekomendasi',
+        ];
+
+        $queryWords = collect(preg_split('/[\s,\.\?\!\/]+/', mb_strtolower($query)))
+            ->filter(fn ($w) => mb_strlen($w) >= 3 && !in_array($w, $stopWords, true))
+            ->values()
+            ->all();
+
+        $allSignals = array_values(array_unique(array_merge(
+            $queryWords,
+            $topicKeywords,
+            $activeCrop ? [$activeCrop] : []
+        )));
+
+        if (empty($allSignals)) {
+            return collect();
+        }
+
+        $scored = $products->map(function (Product $p) use ($allSignals, $queryWords, $activeCrop) {
+            $name = mb_strtolower((string) $p->name);
+            $cat = mb_strtolower((string) $p->category);
+            $desc = mb_strtolower((string) ($p->description ?? ''));
+            $score = 0;
+
+            foreach ($queryWords as $word) {
+                if (str_contains($name, $word)) {
+                    $score += 6;
+                } elseif (str_contains($cat, $word)) {
+                    $score += 4;
+                } elseif (str_contains($desc, $word)) {
+                    $score += 2;
+                }
+            }
+
+            if ($activeCrop && (str_contains($name, $activeCrop) || str_contains($desc, $activeCrop))) {
+                $score += 5;
+            }
+
+            foreach ($allSignals as $sig) {
+                if (!in_array($sig, $queryWords, true)) {
+                    if (str_contains($name, $sig)) {
+                        $score += 3;
+                    } elseif (str_contains($cat, $sig)) {
+                        $score += 2;
+                    } elseif (str_contains($desc, $sig)) {
+                        $score += 1;
+                    }
+                }
+            }
+
+            return ['product' => $p, 'score' => $score];
+        })
+        ->filter(fn ($row) => $row['score'] > 0)
+        ->sortByDesc('score')
+        ->take($limit)
+        ->pluck('product');
+
+        return $scored->values();
+    }
+
+    /**
+     * Lampirkan rekomendasi produk lengkap dengan tautan langsung ke halaman produk.
+     */
+    protected function appendProductRecommendations(string $answer, Collection $rekomendasi): string
+    {
+        if ($rekomendasi->isEmpty()) {
+            return $answer;
+        }
+
+        $answer .= "\n\n**🛒 Produk TaniMart yang Relevan:**\n";
+        foreach ($rekomendasi->take(3) as $item) {
+            $answer .= "• [{$item->name}](/produk/{$item->slug}) — **Rp"
+                . number_format($item->price, 0, ',', '.') . "/{$item->unit}** (Stok: {$item->stock})\n";
+        }
+        $answer .= "Klik nama produk di atas untuk melihat detail atau langsung membelinya!";
+
+        return $answer;
+    }
+
+    /**
+     * Cek apakah pertanyaan jelas berada di luar domain pertanian/TaniMart.
+     */
+    protected function isClearlyOutOfDomain(string $q): bool
+    {
+        $agroSignals = [
+            'tanam', 'tani', 'kebun', 'daun', 'buah', 'bunga', 'akar', 'batang',
+            'benih', 'bibit', 'pupuk', 'media', 'tanah', 'pot', 'kompos', 'sekam',
+            'hama', 'kutu', 'ulat', 'jamur', 'layu', 'busuk', 'kuning', 'keriting',
+            'panen', 'semai', 'siram', 'hidroponik', 'cabai', 'tomat', 'selada',
+            'sayur', 'padi', 'jagung', 'tanimart', 'pesan', 'checkout', 'jual', 'beli',
+            'harga', 'stok', 'toko',
+        ];
+
+        if ($this->containsAny($q, $agroSignals)) {
+            return false;
+        }
+
+        return $this->containsAny($q, [
+            'koding', 'coding', 'python', 'javascript', 'laravel', 'matematika',
+            'fisika', 'kimia', 'sejarah', 'sepak bola', 'presiden', 'film', 'lagu',
+            'game', 'mobile legends', 'valorant', 'pacar', 'jodoh', 'udayana', 'politik',
+        ]);
+    }
+
+    /**
+     * Helper pencocokan kata kunci dalam string (kata pendek memakai batas kata agar tidak salah cocok).
+     */
+    protected function matchesKeyword(string $haystack, string $needle): bool
+    {
+        if ($needle === '') {
+            return false;
+        }
+
+        if (!str_contains($needle, ' ') && mb_strlen($needle) <= 4) {
+            return (bool) preg_match('/\b' . preg_quote($needle, '/') . '\b/u', $haystack);
+        }
+
+        return str_contains($haystack, $needle);
+    }
+
+    /**
+     * Helper pencocokan daftar kata kunci dalam string.
+     */
+    protected function containsAny(string $haystack, array $needles): bool
+    {
+        foreach ($needles as $needle) {
+            if ($this->matchesKeyword($haystack, $needle)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Reset riwayat percakapan.
      */
     public function reset()
     {

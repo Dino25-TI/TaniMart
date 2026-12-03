@@ -33,42 +33,6 @@ body.tm-stitch-home {
 .tm-stitch-home > #tm-benefits { order: 6; }
 .tm-stitch-home > .tm-footer { order: 7; }
 
-.tm-stitch-home .tm-navbar-wrapper {
-    background: rgba(238, 253, 241, .97);
-    border-bottom: 1px solid #dceee2;
-    backdrop-filter: blur(16px);
-}
-
-.tm-stitch-home .tm-navbar {
-    max-width: 1390px;
-}
-
-.tm-stitch-home .tm-navbar-brand,
-.tm-stitch-home .tm-brand-name {
-    color: var(--st-dark);
-}
-
-.tm-stitch-home .tm-nav-link.active {
-    color: var(--st-dark);
-    background: #dcefe2;
-}
-
-.tm-stitch-home .tm-nav-sell {
-    border-radius: 999px;
-    background: var(--st-dark);
-    border-color: var(--st-dark);
-    color: #fff !important;
-}
-
-.tm-stitch-home .tm-nav-sell i {
-    color: #fff !important;
-}
-
-.tm-stitch-home .tm-nav-sell:hover {
-    color: #fff !important;
-    background: #006548 !important;
-}
-
 /* HERO */
 
 .tm-stitch-home .hero {
