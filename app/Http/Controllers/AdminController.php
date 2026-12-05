@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Order;
+use App\Models\Product;
 use App\Models\User;
 use Illuminate\Http\Request;
 
@@ -17,10 +19,22 @@ class AdminController extends Controller
         $totalAdmins = $users->where('role', 'admin')->count();
         $totalCustomers = $users->where('role', 'user')->count();
 
-        $products = \App\Models\Product::with('user')->latest()->get();
+        $products = Product::with('user')
+            ->notArchived()
+            ->latest()
+            ->get();
 
-        // Ambil riwayat pesanan sesi terakhir jika ada
-        $pesananTerakhir = session()->get('pesanan_terakhir');
+        // Ambil pesanan nyata dari database (terbaru 15) + ringkasan transaksi
+        $recentOrders = Order::with(['user', 'items'])
+            ->latest()
+            ->take(15)
+            ->get();
+
+        $totalOrders = Order::count();
+        $totalRevenue = (int) Order::whereNotIn('status', ['dibatalkan', 'batal'])
+            ->sum('total');
+        $pendingOrders = Order::whereIn('status', ['belum_bayar', 'pending', 'dikemas', 'diproses'])
+            ->count();
 
         return view('admin.dashboard', compact(
             'users',
@@ -28,7 +42,10 @@ class AdminController extends Controller
             'totalAdmins',
             'totalCustomers',
             'products',
-            'pesananTerakhir'
+            'recentOrders',
+            'totalOrders',
+            'totalRevenue',
+            'pendingOrders'
         ));
     }
 

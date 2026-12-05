@@ -215,6 +215,10 @@ Route::middleware('auth')->group(function () {
         fn() => redirect()->route('pesanan.saya')
     )->name('pesanan.riwayat');
 
+    Route::get('/pesanan/{order}/invoice', [
+        OrderController::class, 'invoice'
+    ])->name('pesanan.invoice');
+
 
     // ===================================
     // AKSI PEMBELI
@@ -312,8 +316,9 @@ Route::get('/pencarian/saran', function (Request $request) {
             ? $stockInput
             : '';
 
-    // Hanya produk dengan status aktif.
+    // Hanya produk dengan status aktif dan belum diarsipkan.
     $query = Product::query()
+        ->notArchived()
         ->select([
             'id',
             'name',
@@ -439,8 +444,11 @@ Route::get('/', function (Request $request) {
         ? $stockInput
         : '';
 
-    // Produk aktif tetap tampil meski stoknya nol.
+    // Produk aktif tetap tampil meski stoknya nol (kecuali yang diarsipkan).
     $query = Product::with('user')
+        ->withAvg('reviews', 'rating')
+        ->withCount('reviews')
+        ->notArchived()
         ->where('status', 'tersedia');
 
     // FILTER KATEGORI
@@ -484,7 +492,8 @@ Route::get('/', function (Request $request) {
     $products = $query->get();
 
     // KATEGORI DATABASE
-    $availableCategories = Product::where(
+    $availableCategories = Product::notArchived()
+        ->where(
             'status',
             'tersedia'
         )
@@ -503,6 +512,7 @@ Route::get('/', function (Request $request) {
     ) {
 
         $recommended = Product::with('user')
+            ->notArchived()
             ->where('status', 'tersedia')
             ->where('stock', '>', 0)
             ->latest()
@@ -529,8 +539,10 @@ Route::get('/', function (Request $request) {
 // ===================================
 
 Route::get('/produk/{product:slug}', function (Product $product) {
+    $product->load(['user', 'reviews.order.user']);
 
     $related = Product::with('user')
+        ->notArchived()
         ->where('category', $product->category)
         ->where('id', '!=', $product->id)
         ->where('status', 'tersedia')
@@ -543,6 +555,13 @@ Route::get('/produk/{product:slug}', function (Product $product) {
     );
 
 })->name('products.show');
+
+// ===================================
+// HALAMAN TOKO PENJUAL PUBLIK
+// ===================================
+Route::get('/toko/{user}', [
+    ProductController::class, 'storeFront'
+])->name('toko.show');
 
 
 // ===================================
@@ -602,7 +621,7 @@ Route::get('/konsultasi', [
 // Kirim pertanyaan ke Gemini / AI lokal dan simpan riwayat
 Route::post('/konsultasi', [
     TaniAiHistoryController::class, 'tanya'
-])->middleware('throttle:10,1')
+])->middleware('throttle:25,1')
   ->name('konsultasi.tanya');
 
 // Mulai percakapan baru tanpa menghapus riwayat lama

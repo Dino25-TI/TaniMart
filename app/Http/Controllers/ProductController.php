@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\OrderItem;
 use App\Models\Product;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -21,6 +23,40 @@ class ProductController extends Controller
             ->get();
 
         return view('products.my-products', compact('products'));
+    }
+
+    /**
+     * Halaman profil toko penjual publik.
+     */
+    public function storeFront(User $user)
+    {
+        $products = $user->products()
+            ->withAvg('reviews', 'rating')
+            ->withCount('reviews')
+            ->notArchived()
+            ->where('status', 'tersedia')
+            ->latest()
+            ->get();
+
+        $totalSold = (int) OrderItem::where('seller_id', $user->id)
+            ->whereHas('order', fn ($q) => $q->whereNotIn('status', ['dibatalkan', 'batal']))
+            ->sum('quantity');
+
+        $avgRating = OrderItem::where('seller_id', $user->id)
+            ->whereNotNull('rating')
+            ->avg('rating');
+
+        $totalReviews = OrderItem::where('seller_id', $user->id)
+            ->whereNotNull('rating')
+            ->count();
+
+        return view('products.store-front', [
+            'user' => $user,
+            'products' => $products,
+            'totalSold' => $totalSold,
+            'avgRating' => $avgRating ? round((float) $avgRating, 1) : 0.0,
+            'totalReviews' => $totalReviews,
+        ]);
     }
 
     /**

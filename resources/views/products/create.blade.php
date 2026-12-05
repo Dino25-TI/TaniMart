@@ -56,10 +56,6 @@
             cursor: pointer;
         }
 
-        .tm-create-stitch .tm-navbar-wrapper {
-            background: #effdf1 !important;
-        }
-
         /* MAIN WRAPPER */
 
         .cp-page {

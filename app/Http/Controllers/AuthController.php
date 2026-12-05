@@ -81,7 +81,6 @@ class AuthController extends Controller
             'name' => 'required|string|max:100',
             'email' => 'required|string|email|max:255|unique:users',
             'phone' => 'nullable|string|max:20',
-            'role' => 'nullable|in:user,admin',
             'password' => 'required|string|min:6|confirmed',
         ], [
             'name.required' => 'Nama lengkap wajib diisi.',
@@ -93,7 +92,8 @@ class AuthController extends Controller
             'password.confirmed' => 'Konfirmasi kata sandi tidak cocok.',
         ]);
 
-        $role = $validated['role'] ?? 'user';
+        // Pendaftaran publik selalu berstatus user/pelanggan (bisa belanja & jual produk).
+        $role = 'user';
 
         $user = User::create([
             'name' => $validated['name'],

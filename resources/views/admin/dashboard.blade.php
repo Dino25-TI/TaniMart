@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard Administrator | TaniMart</title>
 <link rel="icon" href="{{ asset('favicon.svg') }}" type="image/svg+xml">
-<meta name="description" content="TaniMart � Marketplace pertanian modern. Temukan bibit, pupuk, alat berkebun, dan konsultasi AI untuk petani Indonesia.">
+<meta name="description" content="TaniMart — Marketplace pertanian modern. Temukan bibit, pupuk, alat berkebun, dan konsultasi AI untuk petani Indonesia.">
 <meta name="theme-color" content="#34754a">
     <link rel="stylesheet" href="{{ asset('css/tanimart.css') }}">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
@@ -347,41 +347,7 @@
 </head>
 <body>
 
-    <!-- Admin Navbar -->
-    <header class="admin-nav">
-        <div class="admin-brand">
-            <a href="/" class="admin-logo">🌱 TaniMart</a>
-            <span class="admin-badge-top"><i class="fa-solid fa-shield-halved"></i> PANEL ADMIN</span>
-        </div>
-
-        <div class="admin-user-menu">
-            <a href="/jual-produk" style="display: inline-flex; align-items: center; gap: 6px; padding: 0.5rem 1rem; background: #34754a; color: #ffffff; border-radius: 10px; font-weight: 700; font-size: 0.88rem; transition: all 0.2s; text-decoration: none;">
-                <i class="fa-solid fa-plus"></i> Jual Produk Baru
-            </a>
-
-            <a href="/produk-saya" style="display: inline-flex; align-items: center; gap: 6px; padding: 0.5rem 0.9rem; background: #f0f7f1; color: #24583b; border-radius: 10px; font-weight: 600; font-size: 0.88rem; border: 1px solid #cce3d1; transition: all 0.2s; text-decoration: none;">
-                <i class="fa-solid fa-boxes-stacked"></i> Produk Saya
-            </a>
-
-            <a href="/" class="store-btn">
-                <i class="fa-solid fa-shop"></i> Ke Halaman Toko
-            </a>
-
-            <div class="admin-profile">
-                <div class="avatar-circle">
-                    {{ strtoupper(substr(auth()->user()->name, 0, 1)) }}
-                </div>
-                <span>{{ auth()->user()->name }}</span>
-            </div>
-
-            <form action="{{ route('logout') }}" method="POST" style="margin: 0;">
-                @csrf
-                <button type="submit" class="logout-btn" title="Keluar dari akun">
-                    <i class="fa-solid fa-arrow-right-from-bracket"></i> Keluar
-                </button>
-            </form>
-        </div>
-    </header>
+    @include('partials.navbar')
 
     <main class="admin-container">
 
@@ -444,7 +410,27 @@
                 </div>
                 <div class="stat-info">
                     <h3>{{ count($products) }}</h3>
-                    <p>Kategori Produk Aktif</p>
+                    <p>Total Produk Aktif</p>
+                </div>
+            </div>
+
+            <div class="stat-card">
+                <div class="stat-icon" style="background: #fff7ed; color: #ea580c;">
+                    <i class="fa-solid fa-bag-shopping"></i>
+                </div>
+                <div class="stat-info">
+                    <h3>{{ $totalOrders }}</h3>
+                    <p>Total Pesanan ({{ $pendingOrders }} Aktif)</p>
+                </div>
+            </div>
+
+            <div class="stat-card">
+                <div class="stat-icon" style="background: #f0fdf4; color: #16a34a;">
+                    <i class="fa-solid fa-sack-dollar"></i>
+                </div>
+                <div class="stat-info">
+                    <h3 style="font-size: 1.35rem;">Rp {{ number_format($totalRevenue, 0, ',', '.') }}</h3>
+                    <p>Total Omzet Transaksi</p>
                 </div>
             </div>
         </div>
@@ -595,37 +581,66 @@
                 </div>
             </div>
 
-            <!-- Pesanan Terakhir -->
+            <!-- Pesanan Terbaru (Database) -->
             <div class="content-card" style="margin-bottom: 0;">
                 <div class="content-card-header">
                     <h2 class="content-card-title">
                         <i class="fa-solid fa-receipt" style="color: #34754a;"></i>
-                        Pesanan Terakhir
+                        Pesanan Terbaru (Database)
                     </h2>
+                    <span style="font-size: 0.82rem; color: #64748b;">
+                        Total: <strong>{{ $totalOrders }}</strong>
+                    </span>
                 </div>
 
-                @if($pesananTerakhir)
-                    <div style="background: #f8fafc; border-radius: 12px; padding: 1.2rem; border: 1px solid #e2e8f0;">
-                        <div style="display: flex; justify-content: space-between; margin-bottom: 0.75rem;">
-                            <span style="font-weight: 700; color: #0f172a;">{{ $pesananTerakhir['nomor'] }}</span>
-                            <span style="font-size: 0.8rem; color: #64748b;">{{ $pesananTerakhir['tanggal'] }}</span>
-                        </div>
-                        <p style="margin-bottom: 0.4rem; font-size: 0.9rem;">
-                            <strong>Penerima:</strong> {{ $pesananTerakhir['penerima']['nama'] }} ({{ $pesananTerakhir['penerima']['telepon'] }})
-                        </p>
-                        <p style="margin-bottom: 0.6rem; font-size: 0.85rem; color: #64748b;">
-                            {{ $pesananTerakhir['penerima']['alamat'] }}
-                        </p>
-                        <div style="border-top: 1px dashed #cbd5e1; padding-top: 0.6rem; display: flex; justify-content: space-between; font-weight: 700;">
-                            <span>Total Pembayaran:</span>
-                            <span style="color: #166534;">Rp {{ number_format($pesananTerakhir['total'], 0, ',', '.') }}</span>
-                        </div>
+                @if($recentOrders->isNotEmpty())
+                    <div class="table-responsive">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>No. Pesanan</th>
+                                    <th>Pembeli</th>
+                                    <th>Total</th>
+                                    <th>Status</th>
+                                    <th style="text-align: right;">Invoice</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach($recentOrders as $ord)
+                                    @php $st = $ord->status_info; @endphp
+                                    <tr>
+                                        <td>
+                                            <strong>{{ $ord->order_number }}</strong>
+                                            <br>
+                                            <small style="color: #64748b;">{{ $ord->created_at ? $ord->created_at->format('d M Y H:i') : '-' }}</small>
+                                        </td>
+                                        <td>
+                                            {{ $ord->customer_name }}
+                                            <br>
+                                            <small style="color: #64748b;">{{ $ord->items->count() }} item</small>
+                                        </td>
+                                        <td style="font-weight: 700; color: #166534;">
+                                            Rp {{ number_format($ord->total, 0, ',', '.') }}
+                                        </td>
+                                        <td>
+                                            <span class="role-pill" style="color: {{ $st['color'] }}; background: {{ $st['bg'] }};">
+                                                {{ $st['label'] }}
+                                            </span>
+                                        </td>
+                                        <td style="text-align: right;">
+                                            <a href="{{ route('pesanan.invoice', $ord->id) }}" class="btn-action btn-toggle-role" style="text-decoration: none;" title="Lihat Invoice">
+                                                <i class="fa-solid fa-file-invoice"></i>
+                                            </a>
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
                     </div>
                 @else
                     <div style="text-align: center; padding: 2rem; color: #94a3b8;">
                         <i class="fa-solid fa-box-open" style="font-size: 2.5rem; margin-bottom: 0.75rem; opacity: 0.6;"></i>
-                        <p style="font-size: 0.92rem;">Belum ada pesanan yang masuk pada sesi ini.</p>
-                        <a href="/checkout" style="font-size: 0.82rem; color: #34754a; font-weight: 600;">Coba lakukan pemesanan di toko →</a>
+                        <p style="font-size: 0.92rem;">Belum ada pesanan di database.</p>
                     </div>
                 @endif
             </div>

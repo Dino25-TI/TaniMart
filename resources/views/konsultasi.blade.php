@@ -30,39 +30,6 @@
             box-sizing: border-box;
         }
 
-        /* NAVBAR — TETAP NAVBAR LARAVEL ASLI */
-
-        .taniai-stitch .tm-navbar-wrapper {
-            background: #effdf1 !important;
-            box-shadow: 0 2px 12px #04442c08;
-        }
-
-        .taniai-stitch .tm-navbar {
-            max-width: 1490px;
-            min-height: 68px;
-            padding: 9px 18px;
-            gap: 12px;
-        }
-
-        .taniai-stitch .tm-nav-link {
-            font-size: 12px;
-            white-space: nowrap;
-        }
-
-        .taniai-stitch .tm-nav-main .tm-nav-link {
-            padding: 8px 9px;
-        }
-
-        .taniai-stitch .tm-nav-sell {
-            font-size: 12px;
-            border-radius: 999px;
-            white-space: nowrap;
-        }
-
-        .taniai-stitch .tm-user-name {
-            font-size: 12px;
-        }
-
         /* LAYOUT TIGA KOLOM */
 
         .ai-layout {
@@ -1117,7 +1084,18 @@
 
                         </div>
 
-                        <div class="ai-bot-content">{{ $pesan['content'] }}</div>
+                        @php
+                            $safeAiHtml = e($pesan['content']);
+                            $safeAiHtml = preg_replace('/^[\*\-]\s+/m', '• ', $safeAiHtml);
+                            $safeAiHtml = preg_replace(
+                                '/\[([^\]]+)\]\((\/(?:produk\/[a-zA-Z0-9\-_]+|#produk|#kategori|keranjang|konsultasi))\)/',
+                                '<a href="$2" style="color:#04442c;font-weight:700;text-decoration:underline;">$1</a>',
+                                $safeAiHtml
+                            );
+                            $safeAiHtml = preg_replace('/\*\*([^\*\n]+)\*\*/', '<strong>$1</strong>', $safeAiHtml);
+                            $safeAiHtml = preg_replace('/\*([^\*\n]+)\*/', '<em>$1</em>', $safeAiHtml);
+                        @endphp
+                        <div class="ai-bot-content">{!! $safeAiHtml !!}</div>
 
                     </article>
 
@@ -1359,7 +1337,13 @@ document.addEventListener('DOMContentLoaded', function () {
             if (navigator.clipboard && text) {
                 navigator.clipboard.writeText(text)
                     .then(function () {
-                        copyButton.title = 'Tersalin';
+                        const origHtml = copyButton.innerHTML;
+                        copyButton.title = 'Tersalin!';
+                        copyButton.innerHTML = '<i class="fa-solid fa-check" style="color:#16a34a;"></i>';
+                        setTimeout(function () {
+                            copyButton.innerHTML = origHtml;
+                            copyButton.title = 'Salin jawaban';
+                        }, 1500);
                     })
                     .catch(function () {});
             }

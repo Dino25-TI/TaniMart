@@ -50,10 +50,6 @@
             font-family: inherit;
         }
 
-        .tm-cart-redesign .tm-navbar-wrapper {
-            background: #effdf1 !important;
-        }
-
         /* LAYOUT UTAMA */
 
         .sc-container {

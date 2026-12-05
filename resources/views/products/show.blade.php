@@ -504,6 +504,21 @@
                 {{-- Product Name --}}
                 <h1 class="product-detail-name">{{ $product->name }}</h1>
 
+                {{-- Rating Summary --}}
+                <div style="display:flex; align-items:center; gap:8px; font-size:0.95rem; margin-top:-4px;">
+                    <div style="display:flex; gap:2px;">
+                        @for($i = 1; $i <= 5; $i++)
+                            <i class="fa-solid fa-star" style="color: {{ ($product->total_reviews > 0 && $i <= round($product->avg_rating)) ? '#eab308' : '#cbd5e1' }}; font-size:0.9rem;"></i>
+                        @endfor
+                    </div>
+                    @if($product->total_reviews > 0)
+                        <span style="font-weight:800; color:#1e293b;">{{ number_format($product->avg_rating, 1) }}</span>
+                        <span style="color:#64748b; font-size:0.85rem;">({{ $product->total_reviews }} Ulasan Pembeli)</span>
+                    @else
+                        <span style="color:#64748b; font-size:0.85rem;">Belum ada ulasan</span>
+                    @endif
+                </div>
+
                 {{-- Price --}}
                 <div class="product-detail-price-block">
                     <span class="product-detail-price">
@@ -563,20 +578,28 @@
                 <hr class="product-detail-divider">
 
                 {{-- Seller Card --}}
-                <div class="seller-card">
-                    <div class="seller-avatar">
-                        {{ strtoupper(substr($product->user->name ?? 'T', 0, 1)) }}
+                <div class="seller-card" style="justify-content:space-between; flex-wrap:wrap;">
+                    <div style="display:flex; align-items:center; gap:14px;">
+                        <div class="seller-avatar">
+                            {{ strtoupper(substr($product->user->name ?? 'T', 0, 1)) }}
+                        </div>
+                        <div class="seller-info">
+                            <strong>
+                                {{ $product->user->name ?? 'Mitra TaniMart' }}
+                            </strong>
+                            <small>
+                                <i class="fa-solid fa-store"
+                                   style="margin-right:4px;"></i>
+                                Penjual Produk
+                            </small>
+                        </div>
                     </div>
-                    <div class="seller-info">
-                        <strong>
-                            {{ $product->user->name ?? 'Mitra TaniMart' }}
-                        </strong>
-                        <small>
-                            <i class="fa-solid fa-store"
-                               style="margin-right:4px;"></i>
-                            Penjual Produk
-                        </small>
-                    </div>
+                    @if($product->user)
+                        <a href="{{ route('toko.show', $product->user->id) }}"
+                           style="font-size:0.82rem; padding:7px 14px; font-weight:700; text-decoration:none; border:1.5px solid #a3d9b4; color:#166534; background:#e8f5ed; border-radius:10px; white-space:nowrap;">
+                            <i class="fa-solid fa-store"></i> Kunjungi Toko
+                        </a>
+                    @endif
                 </div>
 
                 {{-- Action Buttons --}}
@@ -614,6 +637,74 @@
                 </div>
             </div>
         </div>
+    </div>
+
+    {{-- ===== REVIEWS SECTION ===== --}}
+    <div class="related-section" style="padding-top: 1.5rem; padding-bottom: 1.5rem;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.25rem; flex-wrap:wrap; gap:1rem;">
+            <div>
+                <h2 class="related-title" style="margin:0 0 4px;">
+                    <i class="fa-solid fa-star" style="color:#eab308;"></i> Penilaian &amp; Ulasan Pembeli
+                </h2>
+                <span style="font-size:0.9rem; color:#64748b;">Ulasan terverifikasi dari pembeli produk ini</span>
+            </div>
+            @if($product->total_reviews > 0)
+                <div style="display:flex; align-items:center; gap:10px; background:#fefce8; border:1px solid #fef08a; padding:8px 18px; border-radius:14px;">
+                    <span style="font-size:1.75rem; font-weight:800; color:#854d0e;">{{ number_format($product->avg_rating, 1) }}</span>
+                    <div>
+                        <div style="color:#eab308; font-size:0.95rem;">
+                            @for($i = 1; $i <= 5; $i++)
+                                <i class="fa-solid fa-star" style="color: {{ $i <= round($product->avg_rating) ? '#eab308' : '#cbd5e1' }};"></i>
+                            @endfor
+                        </div>
+                        <small style="color:#a16207; font-weight:600;">{{ $product->total_reviews }} Ulasan</small>
+                    </div>
+                </div>
+            @endif
+        </div>
+
+        @if($product->reviews->count() > 0)
+            <div style="display:grid; gap:1rem;">
+                @foreach($product->reviews as $rev)
+                    @php
+                        $reviewerName = $rev->order && $rev->order->user
+                            ? $rev->order->user->name
+                            : ($rev->order ? $rev->order->customer_name : 'Pembeli TaniMart');
+                    @endphp
+                    <div style="background:#ffffff; border:1px solid var(--border); border-radius:16px; padding:1.25rem; box-shadow:0 2px 10px rgba(0,0,0,0.02);">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:8px;">
+                            <div style="display:flex; align-items:center; gap:10px;">
+                                <div style="width:36px; height:36px; border-radius:50%; background:#e8f5ed; color:#166534; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:0.9rem;">
+                                    {{ strtoupper(substr($reviewerName, 0, 1)) }}
+                                </div>
+                                <div>
+                                    <strong style="font-size:0.92rem; color:#1e293b; display:block;">{{ $reviewerName }}</strong>
+                                    <div style="color:#eab308; font-size:0.78rem;">
+                                        @for($i = 1; $i <= 5; $i++)
+                                            <i class="fa-solid fa-star" style="color: {{ $i <= $rev->rating ? '#eab308' : '#cbd5e1' }};"></i>
+                                        @endfor
+                                    </div>
+                                </div>
+                            </div>
+                            <span style="font-size:0.78rem; color:#94a3b8;">
+                                {{ $rev->reviewed_at ? $rev->reviewed_at->format('d M Y, H:i') : '' }}
+                            </span>
+                        </div>
+                        @if($rev->review)
+                            <p style="margin:8px 0 0; font-size:0.92rem; color:#334155; line-height:1.6; padding-left:46px;">
+                                {{ $rev->review }}
+                            </p>
+                        @endif
+                    </div>
+                @endforeach
+            </div>
+        @else
+            <div style="text-align:center; padding:2rem 1rem; background:#ffffff; border-radius:16px; border:1.5px dashed var(--border); color:#64748b;">
+                <span style="font-size:1.8rem; display:block; margin-bottom:6px;">⭐</span>
+                <p style="margin:0 0 4px; font-size:1rem; font-weight:700; color:#26392d;">Belum ada ulasan untuk produk ini.</p>
+                <small style="color:#758176;">Beli produk ini dan jadilah yang pertama memberikan penilaian!</small>
+            </div>
+        @endif
     </div>
 
     {{-- ===== RELATED PRODUCTS ===== --}}
