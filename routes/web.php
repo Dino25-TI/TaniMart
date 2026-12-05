@@ -1,8 +1,8 @@
-
 <?php
 
 use Illuminate\Support\Facades\Route;
 use Illuminate\Http\Request;
+
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\CancellationController;
 use App\Http\Controllers\AuthController;
@@ -13,6 +13,7 @@ use App\Http\Controllers\OrderController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\TaniAiHistoryController;
+use App\Http\Controllers\MidtransPaymentController;
 
 use App\Models\Product;
 
@@ -130,7 +131,9 @@ Route::prefix('admin')
 
 Route::middleware('auth')->group(function () {
 
+    // ===================================
     // KELOLA PRODUK
+    // ===================================
 
     Route::get('/jual-produk', [
         ProductController::class, 'create'
@@ -161,7 +164,9 @@ Route::middleware('auth')->group(function () {
     ])->name('products.toggle-status');
 
 
+    // ===================================
     // CHAT ANTAR PENGGUNA
+    // ===================================
 
     Route::get('/pesan', [
         ChatController::class, 'index'
@@ -176,28 +181,23 @@ Route::middleware('auth')->group(function () {
     // PROFIL PENGGUNA - REDESIGN STITCH
     // ===================================
 
-    // Menampilkan halaman profil dan statistik akun
     Route::get('/profil', [
         ProfileController::class, 'show'
     ])->name('profil');
 
-    // Menyimpan nama, nomor telepon, bio, dan lokasi
     Route::post('/profil', [
         ProfileController::class, 'update'
     ])->name('profil.update');
 
-    // Memperbarui password pengguna
     Route::post('/profil/password', [
         ProfileController::class, 'updatePassword'
     ])->middleware('throttle:5,1')
       ->name('profil.password.update');
 
-    // Mengunggah atau mengganti foto profil
     Route::post('/profil/foto', [
         ProfileController::class, 'updateAvatar'
     ])->name('profil.avatar.update');
 
-    // Menghapus foto profil
     Route::delete('/profil/foto', [
         ProfileController::class, 'removeAvatar'
     ])->name('profil.avatar.remove');
@@ -221,12 +221,49 @@ Route::middleware('auth')->group(function () {
 
 
     // ===================================
-    // AKSI PEMBELI
+    // PEMBAYARAN MIDTRANS
     // ===================================
 
+    /*
+     * Tombol Bayar pada Pesanan Saya menggunakan
+     * route pesanan.pay yang sudah ada.
+     *
+     * Sekarang diarahkan ke Midtrans, bukan lagi
+     * pembayaran simulasi OrderController@pay.
+     */
+
     Route::post('/pesanan/{order}/bayar', [
-        OrderController::class, 'pay'
+        MidtransPaymentController::class, 'legacyPay'
     ])->name('pesanan.pay');
+
+    /*
+     * Halaman pembayaran per nomor pesanan.
+     */
+
+    Route::get('/pesanan/{order}/midtrans', [
+        MidtransPaymentController::class, 'show'
+    ])->name('midtrans.show');
+
+    /*
+     * Menyiapkan token pembayaran Snap.
+     */
+
+    Route::post('/pesanan/{order}/midtrans/prepare', [
+        MidtransPaymentController::class, 'prepare'
+    ])->name('midtrans.prepare');
+
+    /*
+     * Memeriksa status pembayaran ke API Midtrans.
+     */
+
+    Route::post('/pesanan/{order}/midtrans/check', [
+        MidtransPaymentController::class, 'check'
+    ])->name('midtrans.check');
+
+
+    // ===================================
+    // AKSI PEMBELI
+    // ===================================
 
     Route::post('/pesanan/{order}/batal', [
         CancellationController::class, 'requestCancel'
@@ -316,7 +353,7 @@ Route::get('/pencarian/saran', function (Request $request) {
             ? $stockInput
             : '';
 
-    // Hanya produk dengan status aktif dan belum diarsipkan.
+    // Hanya produk aktif dan belum diarsipkan.
     $query = Product::query()
         ->notArchived()
         ->select([
@@ -444,7 +481,7 @@ Route::get('/', function (Request $request) {
         ? $stockInput
         : '';
 
-    // Produk aktif tetap tampil meski stoknya nol (kecuali yang diarsipkan).
+    // Produk aktif tetap tampil meski stoknya nol.
     $query = Product::with('user')
         ->withAvg('reviews', 'rating')
         ->withCount('reviews')
@@ -539,6 +576,7 @@ Route::get('/', function (Request $request) {
 // ===================================
 
 Route::get('/produk/{product:slug}', function (Product $product) {
+
     $product->load(['user', 'reviews.order.user']);
 
     $related = Product::with('user')
@@ -556,9 +594,11 @@ Route::get('/produk/{product:slug}', function (Product $product) {
 
 })->name('products.show');
 
+
 // ===================================
 // HALAMAN TOKO PENJUAL PUBLIK
 // ===================================
+
 Route::get('/toko/{user}', [
     ProductController::class, 'storeFront'
 ])->name('toko.show');
@@ -610,27 +650,51 @@ Route::get('/pesanan-berhasil', function () {
 
 
 // ===================================
-// TANIAI - KONSULTASI DAN RIWAYAT PERCAKAPAN
+// TANIAI - KONSULTASI DAN RIWAYAT
 // ===================================
 
-// Halaman konsultasi dan riwayat per akun
+// Halaman konsultasi dan riwayat per akun.
 Route::get('/konsultasi', [
     TaniAiHistoryController::class, 'index'
 ])->name('konsultasi');
 
-// Kirim pertanyaan ke Gemini / AI lokal dan simpan riwayat
+// Kirim pertanyaan ke Gemini atau AI lokal.
 Route::post('/konsultasi', [
     TaniAiHistoryController::class, 'tanya'
 ])->middleware('throttle:25,1')
   ->name('konsultasi.tanya');
 
-// Mulai percakapan baru tanpa menghapus riwayat lama
+// Memulai percakapan baru tanpa menghapus riwayat.
 Route::post('/konsultasi/reset', [
     TaniAiHistoryController::class, 'reset'
 ])->name('konsultasi.reset');
 
-// Hapus satu percakapan milik akun yang sedang login
+// Hapus riwayat milik pengguna.
 Route::delete('/konsultasi/riwayat/{conversation}', [
     TaniAiHistoryController::class, 'destroyConversation'
 ])->middleware('auth')
   ->name('konsultasi.riwayat.hapus');
+
+
+// ===================================
+// MIDTRANS WEBHOOK
+// ===================================
+
+/*
+ * Notifikasi dari server Midtrans.
+ *
+ * Tidak memerlukan login pengguna.
+ * Dikecualikan dari CSRF karena request
+ * berasal dari server Midtrans.
+ *
+ * Keaslian notifikasi dan status transaksi
+ * WAJIB diverifikasi di MidtransPaymentController.
+ */
+
+Route::post('/midtrans/webhook', [
+    MidtransPaymentController::class, 'webhook'
+])
+->withoutMiddleware(
+    \App\Http\Middleware\VerifyCsrfToken::class
+)
+->name('midtrans.webhook');

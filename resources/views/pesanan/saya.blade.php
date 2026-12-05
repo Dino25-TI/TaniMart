@@ -1379,17 +1379,36 @@
                             'approved'
                         );
 
-                    $cancelRequestExists = $cancelRows->isNotEmpty();
+                    // TANIMART_CANCEL_3X_FIXED
+                    // Gunakan status asli dari database.
+                    // shopee_status menggabungkan dikemas dan diproses.
+
+                    $cancelAttempts = max(
+                        0,
+                        (int) ($order->cancellation_attempts ?? 0)
+                    );
+
+                    $cancelRemaining = max(
+                        0,
+                        3 - $cancelAttempts
+                    );
 
                     $canRequestCancel =
                         $cancellationWorkflowReady &&
-                        in_array(
-                            $order->shopee_status,
-                            ['belum_bayar', 'dikemas'],
-                            true
-                        ) &&
                         $order->shipped_at === null &&
-                        !$cancelRequestExists;
+                        !$cancelPending &&
+                        !$cancelApproved &&
+                        (
+                            in_array(
+                                $order->status,
+                                ['belum_bayar', 'pending', 'dikemas'],
+                                true
+                            ) ||
+                            (
+                                $order->status === 'diproses' &&
+                                $cancelRemaining > 0
+                            )
+                        );
 
                     $stInfo = $order->status_info;
 
@@ -1789,93 +1808,168 @@
 
                         </div>
 
-                        <!-- ALUR PEMBATALAN ASLI -->
+                        <!-- PEMBATALAN TANIMART 3X -->
 
                         @if(
+                            $order->shipped_at === null &&
                             in_array(
-                                $order->shopee_status,
-                                ['belum_bayar', 'dikemas'],
+                                $order->status,
+                                [
+                                    'belum_bayar',
+                                    'pending',
+                                    'dikemas',
+                                    'diproses'
+                                ],
                                 true
-                            ) &&
-                            ($cancelPending || $cancelApproved)
+                            )
                         )
 
-                            <div class="os-notice">
-                                <i class="fa-solid fa-hourglass-half"></i>
+                            @if($order->status === 'diproses')
 
-                                {{ $cancelPending
-                                    ? 'Menunggu Persetujuan Penjual'
-                                    : 'Menunggu Persetujuan Penjual Lain'
-                                }}
-                            </div>
+                                <div class="os-notice info">
+                                    <i class="fa-solid fa-circle-info"></i>
 
-                        @elseif($cancelRejected)
+                                    Pengajuan pembatalan:
+                                    {{ $cancelAttempts }} dari 3.
 
-                            <div class="os-notice danger">
-                                <i class="fa-solid fa-circle-xmark"></i>
-                                Permintaan Pembatalan Ditolak
-                            </div>
+                                    Sisa kesempatan:
+                                    <strong>
+                                        {{ $cancelRemaining }} kali
+                                    </strong>.
 
-                        @elseif($canRequestCancel)
+                                    Memerlukan persetujuan penjual.
+                                </div>
 
-                            <form
-                                class="os-cancel-row"
-                                action="{{ route('pesanan.cancel', $order->id) }}"
-                                method="POST"
-                                onsubmit="return confirm('Ajukan pembatalan kepada penjual? Pesanan tidak langsung dibatalkan.');"
-                            >
-                                @csrf
+                            @else
 
-                                <label for="cancel-reason-{{ $order->id }}"
-                                       style="font-size:11px;color:#667d6e;">
-                                    Alasan pembatalan:
-                                </label>
+                                <div class="os-notice info">
+                                    <i class="fa-solid fa-circle-info"></i>
 
-                                <select
-                                    id="cancel-reason-{{ $order->id }}"
-                                    name="reason"
-                                    required
-                                >
-                                    <option value="">
-                                        Pilih alasan
-                                    </option>
+                                    Penjual belum memulai proses.
+                                    Pembeli dapat membatalkan
+                                    langsung tanpa persetujuan.
 
-                                    <option value="Salah memilih produk">
-                                        Salah memilih produk
-                                    </option>
+                                    @if($order->paid_at)
+                                        Pengembalian dana
+                                        diproses terpisah.
+                                    @endif
+                                </div>
 
-                                    <option value="Ingin mengubah pesanan">
-                                        Ingin mengubah pesanan
-                                    </option>
+                            @endif
 
-                                    <option value="Tidak jadi membeli">
-                                        Tidak jadi membeli
-                                    </option>
+                            @if($cancelPending || $cancelApproved)
 
-                                    <option value="Alasan lainnya">
-                                        Alasan lainnya
-                                    </option>
-                                </select>
+                                <div class="os-notice">
+                                    <i class="fa-solid fa-hourglass-half"></i>
 
-                                <button type="submit"
-                                        class="os-btn os-btn-danger">
-                                    <i class="fa-solid fa-xmark"></i>
-                                    Ajukan Pembatalan
-                                </button>
+                                    {{ $cancelPending
+                                        ? 'Menunggu keputusan penjual'
+                                        : 'Menunggu persetujuan penjual lain'
+                                    }}
+                                </div>
 
-                            </form>
+                            @else
 
-                        @elseif(
-                            in_array(
-                                $order->shopee_status,
-                                ['belum_bayar', 'dikemas'],
-                                true
-                            ) &&
-                            !$cancellationWorkflowReady
-                        )
+                                @if($cancelRejected)
+
+                                    <div class="os-notice danger">
+                                        <i class="fa-solid fa-circle-xmark"></i>
+
+                                        Pengajuan sebelumnya ditolak.
+
+                                        @if(
+                                            $order->status === 'diproses' &&
+                                            $cancelRemaining > 0
+                                        )
+                                            Masih bisa mengajukan ulang
+                                            {{ $cancelRemaining }} kali.
+                                        @endif
+                                    </div>
+
+                                @endif
+
+                                @if($canRequestCancel)
+
+                                    <form
+                                        class="os-cancel-row"
+                                        action="{{ route('pesanan.cancel', $order->id) }}"
+                                        method="POST"
+                                        onsubmit="return confirm('Lanjutkan pembatalan atau pengajuan pembatalan pesanan ini?');"
+                                    >
+                                        @csrf
+
+                                        <label
+                                            for="cancel-reason-{{ $order->id }}"
+                                            style="font-size:11px;color:#667d6e;"
+                                        >
+                                            Alasan pembatalan:
+                                        </label>
+
+                                        <select
+                                            id="cancel-reason-{{ $order->id }}"
+                                            name="reason"
+                                            required
+                                        >
+                                            <option value="">
+                                                Pilih alasan
+                                            </option>
+
+                                            <option value="Salah memilih produk">
+                                                Salah memilih produk
+                                            </option>
+
+                                            <option value="Ingin mengubah pesanan">
+                                                Ingin mengubah pesanan
+                                            </option>
+
+                                            <option value="Tidak jadi membeli">
+                                                Tidak jadi membeli
+                                            </option>
+
+                                            <option value="Alasan lainnya">
+                                                Alasan lainnya
+                                            </option>
+                                        </select>
+
+                                        <button
+                                            type="submit"
+                                            class="os-btn os-btn-danger"
+                                        >
+                                            <i class="fa-solid fa-xmark"></i>
+
+                                            @if($order->status === 'diproses')
+                                                Ajukan Pembatalan
+                                                ke-{{ $cancelAttempts + 1 }}
+                                            @else
+                                                Batalkan Pesanan Sekarang
+                                            @endif
+
+                                        </button>
+
+                                    </form>
+
+                                @elseif(
+                                    $order->status === 'diproses' &&
+                                    $cancelRemaining === 0
+                                )
+
+                                    <div class="os-notice danger">
+                                        Batas maksimal 3 kali pengajuan
+                                        sudah tercapai.
+                                    </div>
+
+                                @endif
+
+                            @endif
+
+                        @elseif($order->status === 'dikirim')
 
                             <div class="os-notice info">
-                                Pengajuan pembatalan belum tersedia.
+                                Pesanan sudah dikirim dan
+                                tidak bisa dibatalkan.
+
+                                Ajukan retur setelah diterima
+                                jika barang bermasalah.
                             </div>
 
                         @endif

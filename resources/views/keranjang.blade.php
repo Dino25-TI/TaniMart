@@ -1221,13 +1221,18 @@
 
                                 <!-- CHECKBOX PRODUK -->
 
+                              
                                 <input
                                     type="checkbox"
                                     class="sc-checkbox sc-item-check"
+                                    name="selected_items[]"
+                                    value="{{ $row['id'] }}"
+                                    form="checkoutSelectionForm"
                                     data-store="{{ $sellerKey }}"
                                     aria-label="Pilih {{ $row['name'] }}"
                                     {{ $row['can_buy'] ? 'checked' : 'disabled' }}
                                 >
+
 
                                 <!-- FOTO DAN INFORMASI -->
 
@@ -1507,39 +1512,52 @@
                         Total pesanan akhir ditetapkan saat checkout.
                     </p>
 
-                    <!-- INFORMASI KOMPATIBILITAS CHECKOUT -->
 
-                    <div
-                        class="sc-notice warning"
-                        id="checkoutSelectionWarning"
-                        style="margin-bottom:15px;"
-                        hidden
-                    >
-                        Pilihan produk belum mencakup seluruh keranjang.
-                        Checkout TaniMart saat ini memproses semua
-                        produk yang tersimpan.
-                    </div>
+<!-- PERINGATAN JIKA BELUM ADA PRODUK DIPILIH -->
+<div
+    class="sc-notice warning"
+    id="checkoutSelectionWarning"
+    style="margin-bottom:15px;"
+    hidden
+>
+    Pilih minimal satu produk yang tersedia untuk checkout.
+</div>
 
-                    <div class="sc-summary-actions">
+<div class="sc-summary-actions">
 
-                        <a
-                            href="{{ route('checkout') }}"
-                            class="sc-btn sc-btn-primary"
-                            id="checkoutButton"
-                        >
-                            Lanjut ke Checkout
+    <!-- FORM CHECKOUT PRODUK TERPILIH -->
+    <form
+        id="checkoutSelectionForm"
+        action="{{ route('checkout') }}"
+        method="GET"
+        style="margin:0;"
+    >
+        <input
+            type="hidden"
+            name="selection_submitted"
+            value="1"
+        >
 
-                            <i class="fa-solid fa-arrow-right"></i>
-                        </a>
+        <button
+            type="submit"
+            class="sc-btn sc-btn-primary"
+            id="checkoutButton"
+        >
+            Lanjut ke Checkout
+            <i class="fa-solid fa-arrow-right"></i>
+        </button>
+    </form>
 
-                        <a
-                            href="{{ url('/#produk') }}"
-                            class="sc-btn sc-btn-secondary"
-                        >
-                            Lanjut Belanja Produk Lain
-                        </a>
+    <!-- LANJUT BELANJA -->
+    <a
+        href="{{ url('/#produk') }}"
+        class="sc-btn sc-btn-secondary"
+    >
+        Lanjut Belanja Produk Lain
+    </a>
 
-                    </div>
+</div>
+
 
                 </div>
 
@@ -1801,21 +1819,15 @@ document.addEventListener('DOMContentLoaded', function () {
          * backend yang sesuai.
          */
 
-        const allItemsSelected =
-            rows.length === count;
 
-        const hasUnavailableItems =
-            rows.some(function (row) {
-                return row.dataset.available !== '1';
-            });
-
-        const canCheckout =
-            count > 0 &&
-            allItemsSelected &&
-            !hasUnavailableItems;
+        // Checkout hanya memproses produk yang dicentang.
+        // Produk yang tidak dipilih tetap di keranjang.
+        const canCheckout = count > 0;
 
         checkoutButton.dataset.canCheckout =
             canCheckout ? '1' : '0';
+
+        checkoutButton.disabled = !canCheckout;
 
         checkoutButton.classList.toggle(
             'sc-btn-disabled',
@@ -1828,6 +1840,7 @@ document.addEventListener('DOMContentLoaded', function () {
         );
 
         warning.hidden = canCheckout;
+
 
     }
 
@@ -1985,27 +1998,25 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     );
 
+
     // ==========================================
-    // PENGAMAN CHECKOUT
+    // PENGAMAN CHECKOUT PRODUK TERPILIH
     // ==========================================
 
-    checkoutButton.addEventListener('click', function (event) {
+    document.getElementById('checkoutSelectionForm')
+        .addEventListener('submit', function (event) {
 
-        if (checkoutButton.dataset.canCheckout !== '1') {
+            updateSummary();
 
-            event.preventDefault();
+            if (selectedRows().length === 0) {
+                event.preventDefault();
 
-            alert(
-                'Checkout TaniMart saat ini memproses seluruh ' +
-                'keranjang. Pilih semua produk dan pastikan ' +
-                'semuanya tersedia sebelum melanjutkan. ' +
-                'Produk yang tidak ingin dibeli dapat ' +
-                'dihapus dari keranjang terlebih dahulu.'
-            );
+                alert(
+                    'Pilih minimal satu produk untuk checkout.'
+                );
+            }
 
-        }
-
-    });
+        });
 
     // ==========================================
     // INISIALISASI PERTAMA
