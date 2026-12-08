@@ -12,7 +12,7 @@
         $buyerActiveOrderCount = (int) \App\Models\Order::where('user_id', $uid)
             ->whereIn('status', ['belum_bayar', 'pending', 'dikirim'])
             ->count();
-        $isSellerUser = auth()->user()->products()->exists();
+        $isSellerUser = auth()->user()->isSeller() || auth()->user()->products()->exists() || auth()->user()->sellerOrderItems()->exists();
         if ($isSellerUser) {
             $sellerActionCount = (int) \App\Models\Order::whereHas('items', fn ($q) => $q->where('seller_id', $uid))
                 ->whereIn('status', ['dikemas', 'diproses'])
@@ -925,11 +925,11 @@
 
                     <!-- Jual Produk -->
                     <a
-                        href="{{ route('products.create') }}"
-                        class="tm-nav-link tm-nav-sell {{ request()->is('jual-produk*') ? 'active' : '' }}"
+                        href="{{ route(auth()->user()->canSell() ? 'products.create' : 'seller.verification.show') }}"
+                        class="tm-nav-link tm-nav-sell {{ request()->is('jual-produk*', 'verifikasi-penjual') ? 'active' : '' }}"
                     >
                         <i class="fa-solid fa-circle-plus"></i>
-                        Jual Produk
+                        {{ auth()->user()->canSell() ? 'Jual Produk' : 'Daftar Penjual' }}
                     </a>
 
                 @endauth
@@ -1053,6 +1053,8 @@
                                             <span class="tm-role-tag tm-role-admin">
                                                 🛡️ Administrator
                                             </span>
+                                        @elseif(auth()->user()->isSeller())
+                                            <span class="tm-role-tag tm-role-user">Penjual terverifikasi</span>
                                         @else
                                             <span class="tm-role-tag tm-role-user">
                                                 🌱 Petani / Pembeli

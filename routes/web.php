@@ -7,6 +7,8 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\CancellationController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\AdminController;
+use App\Http\Controllers\AdminOrderController;
+use App\Http\Controllers\AdminSellerVerificationController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ChatController;
 use App\Http\Controllers\OrderController;
@@ -14,6 +16,8 @@ use App\Http\Controllers\CartController;
 use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\TaniAiHistoryController;
 use App\Http\Controllers\MidtransPaymentController;
+use App\Http\Controllers\SellerVerificationController;
+use App\Http\Middleware\EnsureSeller;
 
 use App\Models\Product;
 
@@ -122,6 +126,18 @@ Route::prefix('admin')
             AdminController::class, 'deleteUser'
         ])->name('users.delete');
 
+        Route::delete('/products/{product}', [
+            ProductController::class, 'destroy'
+        ])->name('products.archive');
+
+        Route::get('/orders', [AdminOrderController::class, 'index'])->name('orders.index');
+        Route::get('/orders/{order}', [AdminOrderController::class, 'show'])->name('orders.show');
+
+        Route::get('/seller-verifications', [AdminSellerVerificationController::class, 'index'])->name('sellers.index');
+        Route::get('/seller-verifications/{verification}', [AdminSellerVerificationController::class, 'show'])->name('sellers.show');
+        Route::get('/seller-verifications/{verification}/document', [AdminSellerVerificationController::class, 'document'])->name('sellers.document');
+        Route::post('/seller-verifications/{verification}/review', [AdminSellerVerificationController::class, 'review'])->name('sellers.review');
+
     });
 
 
@@ -131,17 +147,21 @@ Route::prefix('admin')
 
 Route::middleware('auth')->group(function () {
 
+    Route::get('/verifikasi-penjual', [SellerVerificationController::class, 'show'])->name('seller.verification.show');
+    Route::post('/verifikasi-penjual', [SellerVerificationController::class, 'store'])
+        ->middleware('throttle:5,1')->name('seller.verification.store');
+
     // ===================================
     // KELOLA PRODUK
     // ===================================
 
     Route::get('/jual-produk', [
         ProductController::class, 'create'
-    ])->name('products.create');
+    ])->middleware(EnsureSeller::class)->name('products.create');
 
     Route::post('/jual-produk', [
         ProductController::class, 'store'
-    ])->name('products.store');
+    ])->middleware(EnsureSeller::class)->name('products.store');
 
     Route::get('/produk-saya', [
         ProductController::class, 'myProducts'

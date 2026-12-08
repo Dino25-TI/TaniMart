@@ -38,6 +38,8 @@ class ProductController extends Controller
             ->latest()
             ->get();
 
+        abort_unless($user->canSell() || $products->isNotEmpty(), 404);
+
         $totalSold = (int) OrderItem::where('seller_id', $user->id)
             ->whereHas('order', fn ($q) => $q->whereNotIn('status', ['dibatalkan', 'batal']))
             ->sum('quantity');
@@ -251,6 +253,12 @@ class ProductController extends Controller
 
             $this->ensureCanManage($locked);
 
+            if ($locked->status !== 'tersedia' && $validated['status'] === 'tersedia' && !auth()->user()->canSell()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'status' => 'Verifikasi penjual diperlukan untuk mengaktifkan kembali produk.',
+                ]);
+            }
+
             $locked->fill($validated);
 
             if ($mode === 'add') {
@@ -329,7 +337,9 @@ class ProductController extends Controller
 
         }, 3);
 
-        return redirect()->route('products.my')
+        $destination = request()->routeIs('admin.products.archive') ? 'admin.dashboard' : 'products.my';
+
+        return redirect()->route($destination)
             ->with(
                 'success',
                 "Produk '{$product->name}' dihapus dari kios. "
@@ -350,13 +360,17 @@ class ProductController extends Controller
     {
         $this->ensureCanManage($product);
 
-        [$name, $status] = DB::transaction(function () use ($product) {
+        $result = DB::transaction(function () use ($product) {
 
             $locked = Product::whereKey($product->id)
                 ->lockForUpdate()
                 ->firstOrFail();
 
             $this->ensureCanManage($locked);
+
+            if ($locked->status !== 'tersedia' && !auth()->user()->canSell()) {
+                return null;
+            }
 
             $locked->status = $locked->status === 'tersedia'
                 ? 'habis'
@@ -371,6 +385,11 @@ class ProductController extends Controller
 
         }, 3);
 
+        if ($result === null) {
+            return redirect()->route('seller.verification.show')->with('error', 'Verifikasi penjual diperlukan untuk mengaktifkan kembali produk.');
+        }
+
+        [$name, $status] = $result;
         $label = $status === 'tersedia'
             ? 'diaktifkan dan ditampilkan di Pasar'
             : 'dinonaktifkan dan disembunyikan dari Pasar';

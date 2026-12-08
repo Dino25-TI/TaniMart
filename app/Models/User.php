@@ -41,6 +41,21 @@ class User extends Authenticatable
         return $this->role === 'user';
     }
 
+    public function isSeller(): bool
+    {
+        return $this->role === 'seller';
+    }
+
+    public function canSell(): bool
+    {
+        return $this->isSeller() || $this->isAdmin();
+    }
+
+    public function sellerVerifications()
+    {
+        return $this->hasMany(SellerVerification::class);
+    }
+
     /**
      * Produk yang dijual oleh pengguna ini
      */

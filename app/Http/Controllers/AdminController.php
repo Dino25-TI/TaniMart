@@ -5,7 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
-use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class AdminController extends Controller
 {
@@ -14,24 +14,31 @@ class AdminController extends Controller
      */
     public function dashboard()
     {
-        $users = User::orderBy('created_at', 'desc')->get();
-        $totalUsers = $users->count();
-        $totalAdmins = $users->where('role', 'admin')->count();
-        $totalCustomers = $users->where('role', 'user')->count();
+        $totalUsers = User::count();
+        $totalAdmins = User::where('role', 'admin')->count();
+        $users = User::latest()->orderByDesc('id')
+            ->paginate(12, ['*'], 'users_page')
+            ->withQueryString()
+            ->fragment('pengguna');
 
         $products = Product::with('user')
             ->notArchived()
             ->latest()
-            ->get();
+            ->orderByDesc('id')
+            ->paginate(12, ['*'], 'products_page')
+            ->withQueryString()
+            ->fragment('produk');
 
         // Ambil pesanan nyata dari database (terbaru 15) + ringkasan transaksi
-        $recentOrders = Order::with(['user', 'items'])
+        $recentOrders = Order::withCount('items')
             ->latest()
+            ->orderByDesc('id')
             ->take(15)
             ->get();
 
         $totalOrders = Order::count();
-        $totalRevenue = (int) Order::whereNotIn('status', ['dibatalkan', 'batal'])
+        $recordedPayments = (int) Order::whereNotNull('paid_at')
+            ->whereNotIn('status', ['dibatalkan', 'batal'])
             ->sum('total');
         $pendingOrders = Order::whereIn('status', ['belum_bayar', 'pending', 'dikemas', 'diproses'])
             ->count();
@@ -40,11 +47,10 @@ class AdminController extends Controller
             'users',
             'totalUsers',
             'totalAdmins',
-            'totalCustomers',
             'products',
             'recentOrders',
             'totalOrders',
-            'totalRevenue',
+            'recordedPayments',
             'pendingOrders'
         ));
     }
@@ -58,10 +64,18 @@ class AdminController extends Controller
             return back()->with('error', 'Anda tidak dapat mengubah peran akun Anda sendiri.');
         }
 
-        $user->role = $user->role === 'admin' ? 'user' : 'admin';
-        $user->save();
+        $role = DB::transaction(function () use ($user): string {
+            $locked = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $role = 'admin';
+            if ($locked->isAdmin()) {
+                $role = $locked->sellerVerifications()->where('status', 'approved')->exists() ? 'seller' : 'user';
+            }
+            $locked->update(['role' => $role]);
 
-        return back()->with('success', "Peran untuk {$user->name} berhasil diubah menjadi {$user->role}.");
+            return $role;
+        }, 3);
+
+        return back()->with('success', "Peran untuk {$user->name} berhasil diubah menjadi {$role}.");
     }
 
     /**
@@ -73,10 +87,22 @@ class AdminController extends Controller
             return back()->with('error', 'Anda tidak dapat menghapus akun Anda sendiri.');
         }
 
-        $name = $user->name;
-        $user->delete();
+        $deleted = DB::transaction(function () use ($user): bool {
+            $locked = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
 
-        return back()->with('success', "Pengguna {$name} berhasil dihapus dari sistem.");
+            if ($locked->products()->exists() || $locked->orders()->exists() || $locked->sellerOrderItems()->exists()
+                || $locked->sellerVerifications()->exists()) {
+                return false;
+            }
+
+            return (bool) $locked->delete();
+        }, 3);
+
+        if (!$deleted) {
+            return back()->with('error', 'Akun masih terhubung ke produk, riwayat pesanan, atau pengajuan verifikasi.');
+        }
+
+        return back()->with('success', "Pengguna {$user->name} berhasil dihapus dari sistem.");
     }
 }
 

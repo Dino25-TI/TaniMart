@@ -36,6 +36,12 @@ Bandingkan hasil `php artisan migrate:status` dari branch yang sama. Database la
 
 Migrasi `2026_12_08_170000_align_mysql_product_price_and_stock_defaults` menyamakan tipe harga produk dan stok default di MySQL. Migrasi ini mempertahankan harga dan stok produk yang sudah tersimpan. Instalasi baru dan peningkatan skema sudah diuji di database MySQL terpisah. Untuk membandingkan laptop tim, jalankan `migrate:status` dari branch yang sama dan cocokkan juga definisi kolom `products.price` serta `products.stock`.
 
+## Verifikasi penjual
+
+Pengguna mengajukan verifikasi melalui `/verifikasi-penjual`. Admin meninjau pengajuan melalui menu **Verifikasi**. Persetujuan memberikan peran `seller` dan membuka akses menambah produk. Jika ditolak, pengguna dapat memperbaiki data dan mengajukan ulang. Produk yang sudah tayang tetap tersedia.
+
+Foto KTP dienkripsi dan tersimpan di `storage/app/seller-verifications`. Simpan direktori ini di penyimpanan persisten, di luar document root publik. Data identitas dan rekening di database juga dienkripsi. Cadangkan database dan berkas privat beserta akses aman ke `APP_KEY` agar pengajuan tetap dapat dibaca setelah pemulihan. Gunakan HTTPS untuk pengajuan dan pemeriksaan dokumen pada deployment.
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
