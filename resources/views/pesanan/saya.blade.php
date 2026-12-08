@@ -1256,6 +1256,7 @@
                 <a
                     href="{{ route('pesanan.saya', ['tab' => $key]) }}"
                     class="os-tab {{ $statusTab === $key ? 'active' : '' }}"
+                    @if($statusTab === $key) aria-current="page" @endif
                 >
                     {{ $label }}
 
@@ -2694,6 +2695,19 @@ document.querySelectorAll('#starPicker i').forEach(function (star) {
     });
 
 });
+</script>
+
+<script>
+    const statusTabs = document.querySelector('.os-tabs');
+    const activeStatusTab = statusTabs?.querySelector('[aria-current="page"]');
+    if (activeStatusTab) {
+        const tabsRect = statusTabs.getBoundingClientRect();
+        const activeRect = activeStatusTab.getBoundingClientRect();
+
+        if (activeRect.right > tabsRect.right) {
+            statusTabs.scrollLeft += activeRect.right - tabsRect.right;
+        }
+    }
 </script>
 
 </body>

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Order;
+use App\Models\Product;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -74,6 +75,19 @@ class MidtransPaymentController extends Controller
     {
         $this->authorizeBuyer($order);
 
+if (
+    $order->midtrans_cancel_requested_at !== null &&
+    $order->paid_at === null
+) {
+    return redirect()
+        ->route('pesanan.saya')
+        ->with(
+            'error',
+            'Pembatalan pesanan sedang diproses. ' .
+            'Kamu tidak dapat membuka pembayaran baru.'
+        );
+}
+
         if (!$this->isDigital($order)) {
             return back()->with(
                 'error',
@@ -98,6 +112,19 @@ class MidtransPaymentController extends Controller
     {
         $this->authorizeBuyer($order);
 
+if (
+    $order->midtrans_cancel_requested_at !== null &&
+    $order->paid_at === null
+) {
+    return redirect()
+        ->route('pesanan.saya')
+        ->with(
+            'error',
+            'Pembatalan pesanan sedang diproses. ' .
+            'Kamu tidak dapat membuka pembayaran baru.'
+        );
+}
+
         if (!$this->isDigital($order)) {
             return redirect()->route('pesanan.saya')->with(
                 'error',
@@ -113,88 +140,155 @@ class MidtransPaymentController extends Controller
     /**
      * Buat dan simpan token Snap.
      */
-    public function prepare(Order $order)
-    {
-        $this->authorizeBuyer($order);
 
-        if (!$this->isDigital($order) || !$this->isWaiting($order)) {
-            return redirect()->route('pesanan.saya')->with(
-                'error',
-                'Pesanan tidak dapat dibayar melalui Midtrans.'
-            );
-        }
+public function prepare(Order $order)
+{
+    $this->authorizeBuyer($order);
 
-        $existing = $this->paymentRecord($order);
+    try {
+        return DB::transaction(function () use ($order) {
 
-        if ($existing && $existing->snap_token) {
-            return redirect()->route('midtrans.show', $order);
-        }
+            // Kunci pesanan agar proses pembuatan Snap
+            // dan pembatalan tidak saling mendahului.
+            $locked = Order::query()
+                ->whereKey($order->id)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        $this->configure();
+            // Periksa ulang status dari database,
+            // bukan menggunakan data order yang lama.
+            if (
+                $locked->midtrans_cancel_requested_at !== null
+                && $locked->paid_at === null
+            ) {
+                return redirect()
+                    ->route('pesanan.saya')
+                    ->with(
+                        'error',
+                        'Pembatalan sedang diproses. ' .
+                        'Pembayaran baru tidak dapat dibuat.'
+                    );
+            }
 
-        try {
-            $order->load('items');
+            if (
+                !$this->isDigital($locked)
+                || !$this->isWaiting($locked)
+            ) {
+                return redirect()
+                    ->route('pesanan.saya')
+                    ->with(
+                        'error',
+                        'Pesanan tidak dapat dibayar melalui Midtrans.'
+                    );
+            }
 
-            $items = $order->items->map(function ($item) {
-                return [
-                    'id' => (string) (
-                        $item->product_id ?: 'item-' . $item->id
-                    ),
-                    'price' => (int) $item->price,
-                    'quantity' => (int) $item->quantity,
-                    'name' => mb_substr(
-                        (string) $item->product_name,
-                        0,
-                        50
-                    ),
-                ];
-            })->all();
+            // Periksa pembayaran setelah order dikunci.
+            $existing = $this->paymentRecord($locked);
 
-            $token = Snap::getSnapToken([
-                'transaction_details' => [
-                    'order_id' => $order->order_number,
-                    'gross_amount' => (int) $order->total,
-                ],
-                'customer_details' => [
-                    'first_name' => $order->customer_name,
-                    'phone' => $order->customer_phone,
-                ],
-                'item_details' => $items,
-            ]);
+            if ($existing && $existing->snap_token) {
+                return redirect()
+                    ->route('midtrans.show', $locked);
+            }
 
-            DB::table('midtrans_payments')->updateOrInsert(
-                ['order_id' => $order->id],
-                [
-                    'order_number' => $order->order_number,
-                    'gross_amount' => (int) $order->total,
-                    'snap_token' => $token,
-                    'transaction_status' => 'pending',
-                    'updated_at' => now(),
-                    'created_at' => $existing
-                        ? $existing->created_at
-                        : now(),
-                ]
-            );
+            $this->configure();
 
-            return redirect()->route('midtrans.show', $order);
-        } catch (Throwable $e) {
-            Log::error('Midtrans Snap preparation failed', [
-                'order_id' => $order->id,
-                'error' => $e->getMessage(),
-            ]);
+            $locked->load('items');
 
-            return redirect()->route('midtrans.show', $order)
-                ->with(
-                    'error',
-                    'Gagal menyiapkan pembayaran. Periksa konfigurasi Midtrans dan coba kembali.'
+            $items = $locked->items
+                ->map(function ($item) {
+                    return [
+                        'id' => (string) (
+                            $item->product_id
+                            ?: 'item-' . $item->id
+                        ),
+                        'price' => (int) $item->price,
+                        'quantity' => (int) $item->quantity,
+                        'name' => mb_substr(
+                            (string) $item->product_name,
+                            0,
+                            50
+                        ),
+                    ];
+                })
+                ->all();
+
+            // Untuk sementara, panggilan Midtrans
+            // tetap di dalam transaksi agar pembatalan
+            // tidak mendahului penyimpanan Snap token.
+
+$token = Snap::getSnapToken([
+    'transaction_details' => [
+        'order_id' => $locked->order_number,
+        'gross_amount' => (int) $locked->total,
+    ],
+
+    // Pembayaran otomatis kedaluwarsa
+    // 30 menit setelah metode pembayaran dikonfirmasi.
+    'expiry' => [
+        'duration' => 30,
+        'unit' => 'minutes',
+    ],
+
+    'customer_details' => [
+        'first_name' => $locked->customer_name,
+        'phone' => $locked->customer_phone,
+    ],
+
+    'item_details' => $items,
+]);
+
+
+            DB::table('midtrans_payments')
+                ->updateOrInsert(
+                    ['order_id' => $locked->id],
+                    [
+                        'order_number' => $locked->order_number,
+                        'gross_amount' => (int) $locked->total,
+                        'snap_token' => $token,
+                        'transaction_status' => 'pending',
+                        'updated_at' => now(),
+                        'created_at' => $existing
+                            ? $existing->created_at
+                            : now(),
+                    ]
                 );
-        }
+
+            return redirect()
+                ->route('midtrans.show', $locked);
+        });
+
+    } catch (Throwable $e) {
+        Log::error('Midtrans Snap preparation failed', [
+            'order_id' => $order->id,
+            'error_type' => get_class($e),
+        ]);
+
+        return redirect()
+            ->route('midtrans.show', $order)
+            ->with(
+                'error',
+                'Gagal menyiapkan pembayaran. ' .
+                'Silakan coba kembali.'
+            );
     }
+}
 
     /**
      * Ambil status langsung dari API Midtrans.
      * Jangan mempercayai callback JavaScript sebagai bukti lunas.
      */
+
+/**
+ * Sinkronisasi pembayaran melalui Artisan Command.
+ * Menggunakan mekanisme yang sama dengan webhook.
+ */
+public function synchronizeFromConsole(Order $order): string
+{
+    return $this->synchronize($order);
+}
+
+
+
     private function synchronize(Order $order): string
     {
         $this->configure();
@@ -240,12 +334,12 @@ class MidtransPaymentController extends Controller
         $isPaid = $status === 'settlement' ||
             ($status === 'capture' && $fraud === 'accept');
 
-        DB::transaction(function () use (
+        return DB::transaction(function () use (
             $order,
             $data,
             $status,
             $isPaid
-        ) {
+        ): string {
             $locked = Order::whereKey($order->id)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -263,6 +357,17 @@ class MidtransPaymentController extends Controller
                 );
             }
 
+            $failureStatuses = ['cancel', 'expire', 'deny'];
+
+            // An older gateway response can reach this lock after a final status.
+            if ($payment->paid_at !== null && ($status === 'pending' || in_array($status, $failureStatuses, true))) {
+                return $payment->transaction_status;
+            }
+
+            if ($status === 'pending' && in_array($payment->transaction_status, $failureStatuses, true)) {
+                return $payment->transaction_status;
+            }
+
             DB::table('midtrans_payments')
                 ->where('order_id', $locked->id)
                 ->update([
@@ -275,11 +380,14 @@ class MidtransPaymentController extends Controller
                     'updated_at' => now(),
                 ]);
 
+
+
             if ($isPaid && $this->isWaiting($locked)) {
                 $locked->update([
                     'status' => 'dikemas',
                     'paid_at' => now(),
                 ]);
+
             } elseif (
                 $isPaid &&
                 in_array($locked->status, [
@@ -287,16 +395,81 @@ class MidtransPaymentController extends Controller
                     'batal',
                 ], true)
             ) {
-                // Jangan menghidupkan kembali pesanan dibatalkan.
-                // Kasus ini memerlukan pemeriksaan/refund manual.
-                Log::warning(
-                    'Payment succeeded for canceled order',
-                    ['order_id' => $locked->id]
-                );
-            }
-        }, 3);
+                // Pembayaran masuk setelah pesanan dibatalkan.
+                // Jangan hidupkan kembali pesanan atau kurangi stok.
 
-        return $status;
+                $locked->update([
+                    'paid_at' => $locked->paid_at ?? now(),
+                    'refund_status' => $locked->refund_status ?? 'pending',
+                ]);
+
+                Log::warning('Payment succeeded for canceled order', [
+                    'order_id' => $locked->id,
+                    'refund_status' => $locked->refund_status,
+                ]);
+
+            } elseif (
+                in_array($status, $failureStatuses, true) &&
+                $this->isWaiting($locked) &&
+                !$locked->paid_at
+            ) {
+                // Midtrans sudah mengonfirmasi pembayaran kedaluwarsa.
+                // Lepaskan reservasi stok tepat satu kali.
+
+                if ($locked->inventory_deducted) {
+                    $items = $locked->items()
+                        ->orderBy('product_id')
+                        ->get();
+
+                    foreach ($items as $item) {
+                        if (
+                            !$item->product_id ||
+                            (int) $item->quantity < 1
+                        ) {
+                            throw new \RuntimeException(
+                                'Item pesanan tidak valid untuk pemulihan stok.'
+                            );
+                        }
+
+                        $product = Product::whereKey($item->product_id)
+                            ->lockForUpdate()
+                            ->first();
+
+                        if (!$product) {
+                            throw new \RuntimeException(
+                                'Produk tidak ditemukan saat pemulihan stok.'
+                            );
+                        }
+
+                        $product->increment(
+                            'stock',
+                            (int) $item->quantity
+                        );
+                    }
+                }
+
+                $locked->update([
+                    'status' => 'dibatalkan',
+                    'inventory_deducted' => false,
+
+
+'cancellation_reason' =>
+    $locked->midtrans_cancel_requested_at !== null
+        ? (
+            $locked->cancellation_reason
+            ?: 'Dibatalkan atas permintaan pembeli.'
+        )
+        : [
+            'expire' => 'Pembayaran Midtrans kedaluwarsa.',
+            'cancel' => 'Transaksi Midtrans dibatalkan.',
+            'deny' => 'Pembayaran Midtrans ditolak.',
+        ][$status],
+
+
+                ]);
+            }
+            return $status;
+        }, 3);
     }
 
     /**
@@ -343,7 +516,7 @@ class MidtransPaymentController extends Controller
         } catch (Throwable $e) {
             Log::warning('Midtrans status check failed', [
                 'order_id' => $order->id,
-                'error' => $e->getMessage(),
+                'error_type' => get_class($e),
             ]);
 
             return redirect()->route('midtrans.show', $order)
@@ -429,7 +602,7 @@ class MidtransPaymentController extends Controller
         } catch (Throwable $e) {
             Log::error('Midtrans webhook failed', [
                 'order_id' => $order->id,
-                'error' => $e->getMessage(),
+                'error_type' => get_class($e),
             ]);
 
             return response()->json([

@@ -218,6 +218,7 @@
                 <form
                     action="{{ route('midtrans.prepare', $order) }}"
                     method="POST"
+                    data-payment-form="Menyiapkan pembayaran..."
                 >
                     @csrf
 
@@ -226,7 +227,7 @@
                         class="payment-btn"
                     >
                         <i class="fa-solid fa-credit-card"></i>
-                        Siapkan Pembayaran Midtrans
+                        <span>Siapkan Pembayaran Midtrans</span>
                     </button>
                 </form>
 
@@ -236,6 +237,7 @@
                 id="checkPaymentForm"
                 action="{{ route('midtrans.check', $order) }}"
                 method="POST"
+                data-payment-form="Memeriksa status..."
             >
                 @csrf
 
@@ -244,7 +246,7 @@
                     class="payment-btn secondary"
                 >
                     <i class="fa-solid fa-rotate"></i>
-                    Periksa Status Pembayaran
+                    <span>Periksa Status Pembayaran</span>
                 </button>
             </form>
 
@@ -293,11 +295,32 @@
 
 @endif
 
-@if($payment && $payment->snap_token)
-
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('[data-payment-form]').forEach(function (form) {
+        const button = form.querySelector('button[type="submit"]');
+        const label = button.querySelector('span');
+        const initialLabel = label.textContent;
 
+        form.addEventListener('submit', function (event) {
+            if (button.disabled) {
+                event.preventDefault();
+                return;
+            }
+
+            button.disabled = true;
+            label.textContent = form.dataset.paymentForm;
+        });
+
+        window.addEventListener('pageshow', function (event) {
+            if (event.persisted) {
+                button.disabled = false;
+                label.textContent = initialLabel;
+            }
+        });
+    });
+
+    @if($payment && $payment->snap_token)
     const payButton =
         document.getElementById('payButton');
 
@@ -323,11 +346,11 @@ document.addEventListener('DOMContentLoaded', function () {
             {
                 onSuccess: function () {
                     // Status harus diverifikasi oleh server.
-                    checkForm.submit();
+                    checkForm.requestSubmit();
                 },
 
                 onPending: function () {
-                    checkForm.submit();
+                    checkForm.requestSubmit();
                 },
 
                 onError: function () {
@@ -344,11 +367,10 @@ document.addEventListener('DOMContentLoaded', function () {
         );
 
     });
+    @endif
 
 });
 </script>
-
-@endif
 
 </body>
 </html>

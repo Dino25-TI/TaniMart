@@ -16,7 +16,7 @@ class OrderController extends Controller
         $userId = auth()->id();
         $statusTab = $request->query('tab', 'semua');
 
-        $query = Order::with(['items.product', 'items.seller'])
+        $query = Order::with(['items.product', 'items.seller', 'cancellationApprovals'])
             ->where('user_id', $userId);
 
         if ($statusTab === 'belum_bayar') {
@@ -165,7 +165,7 @@ class OrderController extends Controller
         $orderIds = OrderItem::where('seller_id', $sellerId)
             ->pluck('order_id')->unique();
 
-        $query = Order::with(['user', 'items' => function ($q) use ($sellerId) {
+        $query = Order::with(['user', 'cancellationApprovals', 'items' => function ($q) use ($sellerId) {
             $q->where('seller_id', $sellerId)->with('product');
         }])->whereIn('id', $orderIds);
 
@@ -189,6 +189,8 @@ class OrderController extends Controller
                 ->where('status', 'dikirim')->count(),
             'selesai' => Order::whereIn('id', $orderIds)
                 ->where('status', 'selesai')->count(),
+            'dibatalkan' => Order::whereIn('id', $orderIds)
+                ->whereIn('status', ['dibatalkan', 'batal'])->count(),
         ];
 
         return view('pesanan.penjual', compact('orders', 'statusTab', 'counts'));
@@ -216,7 +218,8 @@ class OrderController extends Controller
                 return ['error', 'Klik Mulai Proses Pesanan terlebih dahulu.'];
             }
 
-            if ($locked->cancellationApprovals()->where('status', 'pending')->exists()) {
+            $approvalStatuses = $locked->cancellationApprovals()->pluck('status');
+            if ($approvalStatuses->contains('pending') && !$approvalStatuses->contains('rejected')) {
                 return ['error', 'Pengiriman ditahan karena ada permintaan pembatalan.'];
             }
 

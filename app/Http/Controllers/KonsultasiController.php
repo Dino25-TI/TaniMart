@@ -170,9 +170,10 @@ class KonsultasiController extends Controller
         }
 
         try {
-            $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}";
+            $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent";
 
             $response = Http::acceptJson()
+                ->withHeaders(['x-goog-api-key' => $apiKey])
                 ->timeout(25)
                 ->post($url, [
                     'system_instruction' => [
@@ -195,9 +196,15 @@ class KonsultasiController extends Controller
                 }
             }
 
-            Log::warning("Gemini API ({$model}) warning: " . $response->status() . ' - ' . $response->body());
+            Log::warning('Gemini response did not contain an answer', [
+                'model' => $model,
+                'http_status' => $response->status(),
+            ]);
         } catch (\Throwable $e) {
-            Log::error("Gemini API ({$model}) error: " . $e->getMessage());
+            Log::error('Gemini request failed', [
+                'model' => $model,
+                'error_type' => get_class($e),
+            ]);
         }
 
         return null;

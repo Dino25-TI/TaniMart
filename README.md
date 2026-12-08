@@ -7,6 +7,35 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+## Pengujian pembayaran TaniMart
+
+Aktifkan ekstensi PHP `pdo_sqlite`, lalu jalankan tes dari direktori proyek.
+
+```sh
+php artisan test
+```
+
+Tes webhook memakai database SQLite di memori dan respons Midtrans tiruan. Tes mencakup signature yang salah, akses pembeli lain, settlement, kedaluwarsa, pengiriman ulang notifikasi, dan penandaan refund yang masih perlu diproses.
+
+Untuk memeriksa webhook Sandbox tanpa polling, gunakan pesanan tes baru dan catat stok setelah checkout. Jeda scheduler dan tutup tab pembayaran setelah menyalin nomor VA. Selesaikan pembayaran di simulator, lalu cocokkan notifikasi settlement HTTP 200 dengan status `dikemas`, waktu pembayaran, dan stok yang tetap sama. Aktifkan kembali scheduler setelah selesai.
+
+## Pemeriksaan deployment TaniMart
+
+- Arahkan document root server ke direktori `public`. Pastikan server dapat menulis ke `storage`, `bootstrap/cache`, dan `public/uploads`. Simpan unggahan pada penyimpanan persisten.
+- Gunakan HTTPS untuk endpoint `POST /midtrans/webhook`. Pastikan lingkungan, kredensial API, dan secret signature sesuai dengan akun Midtrans yang digunakan. Simpan nilai kredensial di konfigurasi server.
+- Atur `APP_ENV=production`, `APP_DEBUG=false`, dan `APP_URL` ke alamat HTTPS server. Jika HTTPS berakhir di reverse proxy, atur Laravel agar mempercayai header dari proxy yang digunakan deployment.
+- Jalankan `composer install --no-dev --optimize-autoloader`. Periksa `php artisan migrate:status`, ambil backup database, lalu jalankan `php artisan migrate --force` untuk migrasi yang sudah ditinjau. Setelah konfigurasi server siap, jalankan `php artisan config:cache` dan periksa `php artisan route:list --path=midtrans`.
+- Jalankan `php artisan schedule:run` setiap menit dari penjadwal sistem. Jalankan `php artisan schedule:list` untuk memeriksa pendaftaran jadwal, lalu cari catatan eksekusi `Midtrans payment scheduler executed` dan `Midtrans cancellation scheduler executed` dengan `exit_code=0` di log deployment. Kedua command dijadwalkan setiap lima menit.
+- Checkout, webhook, dan kedua command Midtrans berjalan langsung. Pisahkan pengaturan worker jika deployment menggunakan driver antrean asinkron untuk pekerjaan lain.
+- Untuk investigasi, cocokkan waktu kejadian, ID pesanan, jenis error, dan status HTTP. Simpan token Snap, signature, dan kredensial di luar log dan tangkapan layar.
+- Status `refund_status=pending` berarti pengembalian dana masih perlu diproses dan dikonfirmasi.
+
+## Menyamakan skema database tim
+
+Bandingkan hasil `php artisan migrate:status` dari branch yang sama. Database lama mungkin masih mencatat empat migrasi November 2026 untuk status produk, kolom pengguna, kolom produk, dan kategori opsional. Salinan audit lokal ada di stash bernama **Backup migration TaniMart sebelum pull**. Skema dasar sekarang sudah menyediakan kolom-kolom tersebut, jadi riwayat instalasi lama boleh berbeda.
+
+Migrasi `2026_12_08_170000_align_mysql_product_price_and_stock_defaults` menyamakan tipe harga produk dan stok default di MySQL. Migrasi ini mempertahankan harga dan stok produk yang sudah tersimpan. Instalasi baru dan peningkatan skema sudah diuji di database MySQL terpisah. Untuk membandingkan laptop tim, jalankan `migrate:status` dari branch yang sama dan cocokkan juga definisi kolom `products.price` serta `products.stock`.
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
