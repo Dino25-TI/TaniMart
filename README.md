@@ -46,6 +46,16 @@ Untuk memeriksa webhook Sandbox tanpa polling, gunakan pesanan tes baru dan cata
 
 ## Saldo dan pencairan penjual
 
+### Filter antrean admin
+
+Halaman Pencairan, Refund, Verifikasi Penjual, dan Komplain menyediakan pencarian, status, admin terkait, umur, serta urutan. Antrean terbuka mendapat prioritas; urutan awal adalah pengajuan paling lama. Filter ikut terbawa saat berpindah halaman dan dapat dibersihkan dengan Reset. Pencairan dapat difilter berdasarkan admin pengambil; verifikasi/komplain berdasarkan admin peninjau, dan refund berdasarkan admin yang mengonfirmasi. Filter tersebut tidak menugaskan pekerjaan kepada admin baru.
+
+Penanda umur memakai waktu pengajuan dibuat dan berhenti pada waktu keputusan untuk pengajuan yang sudah selesai. Untuk refund, yang ditampilkan adalah umur pesanan sejak dibuat, bukan waktu mulai antrean refund. Filter terbuka lama memakai ambang `marketplace.review_reminder_hours` (bawaan 48 jam). Refund tetap membuka antrean belum selesai secara bawaan; gunakan status Selesai atau Semua status untuk riwayat.
+
+### Pemisahan notifikasi admin dan marketplace
+
+`/admin/notifikasi` memakai layout admin dan hanya menampilkan notifikasi operasional milik admin yang login. `/notifikasi` hanya memuat aktivitas belanja/jualan pribadi. Badge dan lonceng admin menghitung notifikasi dengan scope `admin` yang belum dibaca. Status baca kedua inbox terpisah, termasuk bila satu akun menerima kejadian yang sama dalam dua peran. Migrasi `2026_12_10_000000_separate_admin_marketplace_notices` mengklasifikasikan data lama dan mempertahankan status baca yang sudah ada.
+
 ### Audit alur 9 Desember 2026
 
 - Penjual dapat memberi satu tanggapan komplain melalui halaman **Pengiriman, komplain dan retur**. Tanggapan terlihat oleh pembeli, penjual terkait, dan admin. Keputusan akhir tetap dilakukan admin. Alur retur diterima menambah stok tepat sekali dan refund tetap antre sampai terkonfirmasi.

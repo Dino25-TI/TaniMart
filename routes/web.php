@@ -142,8 +142,12 @@ Route::prefix('admin')
         ])->name('products.archive');
 
         Route::get('/orders', [AdminOrderController::class, 'index'])->name('orders.index');
+        Route::get('/users', [AdminController::class, 'dashboard'])->name('users.index');
+        Route::get('/products', [AdminController::class, 'dashboard'])->name('products.index');
         Route::get('/orders/{order}', [AdminOrderController::class, 'show'])->name('orders.show');
         Route::get('/refunds', [AdminRefundController::class, 'index'])->name('refunds.index');
+        Route::get('/notifikasi', [MarketplaceNoticeController::class, 'adminIndex'])->name('notices.index');
+        Route::post('/notifikasi/{notice}/baca', [MarketplaceNoticeController::class, 'adminRead'])->name('notices.read');
         Route::get('/withdrawals', [AdminWithdrawalController::class, 'index'])->name('withdrawals.index');
         Route::get('/withdrawals/{withdrawal}', [AdminWithdrawalController::class, 'show'])->name('withdrawals.show');
         Route::post('/withdrawals/{withdrawal}/review', [AdminWithdrawalController::class, 'review'])->name('withdrawals.review');
@@ -152,9 +156,10 @@ Route::prefix('admin')
         Route::post('/withdrawals/{withdrawal}/reassign', [AdminWithdrawalController::class, 'reassign'])->name('withdrawals.reassign');
         Route::post('/orders/{order}/delivered', [OrderResolutionController::class, 'delivered'])->name('orders.delivered');
         Route::post('/orders/{order}/complaint', [OrderResolutionController::class, 'decide'])->name('orders.complaint.review');
-        Route::get('/complaints', function () {
-            $complaints = \App\Models\OrderComplaint::with('order')->latest('id')->paginate(20);
-            return view('admin.complaints', compact('complaints'));
+        Route::get('/complaints', function (\Illuminate\Http\Request $request) {
+            $complaints = app(\App\Services\AdminQueue::class)->apply(\App\Models\OrderComplaint::with('order.user'), $request, 'complaints')->paginate(20)->withQueryString();
+            $owners = \App\Models\User::whereIn('id', $complaints->pluck('reviewed_by')->filter())->pluck('name', 'id');
+            return view('admin.complaints', compact('complaints', 'owners'));
         })->name('complaints.index');
         Route::get('/activity', function () {
             $entries = \Illuminate\Support\Facades\DB::table('marketplace_audit_entries as e')

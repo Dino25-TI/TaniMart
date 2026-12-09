@@ -19,7 +19,7 @@ class AdminTaskCounts
         return [
             'follow-up' => $followup,
             'complaints' => OrderComplaint::whereIn('status', OrderComplaint::OPEN)->count(),
-            'notices' => DB::table('marketplace_notices')->where('user_id', $userId)->whereNull('read_at')->count(),
+            'notices' => DB::table('marketplace_notices')->where('user_id', $userId)->where('scope', 'admin')->whereNull('read_at')->count(),
             'withdrawals' => SellerWithdrawal::whereIn('status', ['pending', 'processing'])->count(),
             'orders' => Order::whereIn('status', ['pending', 'belum_bayar', 'dikemas', 'diproses', 'dikirim'])->count(),
             'refunds' => Order::whereIn('status', ['dibatalkan', 'batal'])->whereNotNull('paid_at')

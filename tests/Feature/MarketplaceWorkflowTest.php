@@ -377,6 +377,104 @@ class MarketplaceWorkflowTest extends TestCase
         $this->actingAs($admin)->get(route('admin.withdrawals.show', 999999))->assertNotFound();
     }
 
+    public function test_admin_and_personal_inboxes_have_independent_visibility_counts_and_read_status(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $activity = app(\App\Services\MarketplaceActivity::class);
+        $activity->notify($admin->id, 'same-event', 'Pekerjaan operasional privat', '/admin/withdrawals');
+        $activity->notify($admin->id, 'same-event', 'Pembelian pribadi admin', '/pesanan-saya');
+        $this->assertSame(2, DB::table('marketplace_notices')->where('event_key', 'same-event')->count());
+        $operational = DB::table('marketplace_notices')->where('scope', 'admin')->sole();
+        $personal = DB::table('marketplace_notices')->where('scope', 'marketplace')->sole();
+        $this->actingAs($admin)->get(route('admin.notices.index'))->assertOk()->assertSee('Navigasi admin')
+            ->assertSee('Pekerjaan operasional privat')->assertDontSee('Pembelian pribadi admin');
+        $this->get(route('notices.index'))->assertOk()->assertSee('Pembelian pribadi admin')->assertDontSee('Pekerjaan operasional privat');
+        $this->post(route('notices.read', $operational->id))->assertNotFound();
+        $this->post(route('admin.notices.read', $personal->id))->assertNotFound();
+        $this->post(route('notices.read', $personal->id))->assertRedirect('/pesanan-saya');
+        $this->assertSame(1, app(\App\Services\AdminTaskCounts::class)->forAdmin($admin->id)['notices']);
+        $this->assertNull(DB::table('marketplace_notices')->where('id', $operational->id)->value('read_at'));
+        $this->post(route('admin.notices.read', $operational->id))->assertRedirect('/admin/withdrawals');
+        $this->assertSame(0, app(\App\Services\AdminTaskCounts::class)->forAdmin($admin->id)['notices']);
+        $this->actingAs(User::factory()->create(['role' => 'admin']))->post(route('admin.notices.read', $operational->id))->assertNotFound();
+        $this->actingAs(User::factory()->create())->get(route('admin.notices.index'))->assertRedirect('/');
+        $this->post(route('admin.notices.read', $operational->id))->assertRedirect('/');
+    }
+
+    public function test_notice_migration_classifies_old_notices_and_preserves_personal_and_admin_copies(): void
+    {
+        $migration = require database_path('migrations/2026_12_10_000000_separate_admin_marketplace_notices.php');
+        $migration->down();
+        [$order, , , $buyer] = $this->order('dikirim');
+        $buyer->update(['role' => 'admin']);
+        $other = User::factory()->create(['role' => 'admin']);
+        foreach ([$buyer, $other] as $recipient) {
+            DB::table('marketplace_notices')->insert(['user_id' => $recipient->id, 'event_key' => 'legacy-complaint',
+                'message' => 'Komplain lama', 'path' => "/pesanan/{$order->id}/penyelesaian", 'created_at' => now(), 'updated_at' => now()]);
+        }
+        DB::table('marketplace_notices')->insert(['user_id' => $other->id, 'event_key' => 'legacy-payout',
+            'message' => 'Pencairan lama', 'path' => '/admin/withdrawals', 'read_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
+        $migration->up();
+        $this->assertDatabaseHas('marketplace_notices', ['user_id' => $buyer->id, 'event_key' => 'legacy-complaint', 'scope' => 'marketplace']);
+        $this->assertDatabaseHas('marketplace_notices', ['user_id' => $buyer->id, 'event_key' => 'legacy-complaint', 'scope' => 'admin']);
+        $this->assertDatabaseMissing('marketplace_notices', ['user_id' => $other->id, 'event_key' => 'legacy-complaint', 'scope' => 'marketplace']);
+        $this->assertDatabaseHas('marketplace_notices', ['user_id' => $other->id, 'event_key' => 'legacy-payout', 'scope' => 'admin']);
+        $this->assertNotNull(DB::table('marketplace_notices')->where('event_key', 'legacy-payout')->value('read_at'));
+    }
+
+    public function test_withdrawal_queue_filters_owner_age_status_and_preserves_filters_when_paginating(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $seller = User::factory()->create(['role' => 'seller', 'name' => 'Kebun Antrean']);
+        foreach (range(1, 17) as $index) {
+            SellerWithdrawal::create(['seller_id' => $seller->id, 'request_key' => (string) Str::uuid(), 'amount' => 500,
+                'bank_name' => 'Bank Tes', 'account_holder' => 'Tes', 'account_number' => '0012345678',
+                'is_sandbox' => true, 'status' => 'processing', 'claimed_by' => $admin->id, 'claimed_at' => now()->subDays(3),
+                'created_at' => now()->subDays(3)->addMinutes($index)]);
+        }
+        $filters = ['search' => 'Kebun Antrean', 'status' => 'processing', 'owner' => 'mine', 'age' => 'overdue', 'sort' => 'oldest'];
+        $this->actingAs($admin)->get(route('admin.withdrawals.index', $filters))->assertOk()
+            ->assertViewHas('withdrawals', fn ($list) => $list->total() === 17 && $list->count() === 15
+                && str_contains($list->nextPageUrl(), 'owner=mine') && str_contains($list->nextPageUrl(), 'search=Kebun'));
+        $this->get(route('admin.withdrawals.index', $filters + ['page' => 2]))->assertOk()
+            ->assertViewHas('withdrawals', fn ($list) => $list->count() === 2);
+        $this->get(route('admin.withdrawals.index', ['owner' => 'unassigned']))->assertOk()
+            ->assertViewHas('withdrawals', fn ($list) => $list->total() === 0);
+        $this->get(route('admin.withdrawals.index', ['search' => '#1']))->assertOk()
+            ->assertViewHas('withdrawals', fn ($list) => $list->total() === 1 && $list->first()->id === 1);
+        $this->get(route('admin.withdrawals.index', ['sort' => 'newest']))->assertOk()
+            ->assertViewHas('withdrawals', fn ($list) => $list->first()->id === 17);
+        $this->get(route('admin.withdrawals.index', ['status' => 'invalid']))->assertSessionHasErrors('status');
+        $this->actingAs(User::factory()->create())->get(route('admin.withdrawals.index', $filters))->assertRedirect('/');
+    }
+
+    public function test_refund_verification_and_complaint_queues_filter_their_actual_records(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        [$order, , $seller, $buyer] = $this->order('dibatalkan');
+        $order->update(['refund_status' => 'manual_review', 'created_at' => now()->subDays(4)]);
+        $completed = Order::create(['user_id' => $buyer->id, 'order_number' => 'TM-REFUND-CLOSED', 'customer_name' => 'Tes',
+            'customer_phone' => '080000', 'customer_address' => 'Alamat', 'payment_method' => 'Transfer Bank', 'total' => 500,
+            'status' => 'dibatalkan', 'paid_at' => now(), 'refund_status' => 'completed', 'refund_confirmed_by' => $admin->id, 'refund_completed_at' => now()]);
+        $this->actingAs($admin)->get(route('admin.refunds.index'))->assertOk()
+            ->assertViewHas('orders', fn ($list) => $list->total() === 1 && $list->first()->id === $order->id);
+        $this->get(route('admin.refunds.index', ['status' => 'completed', 'owner' => 'mine', 'search' => 'TM-REFUND-CLOSED']))->assertOk()
+            ->assertViewHas('orders', fn ($list) => $list->total() === 1 && $list->first()->id === $completed->id);
+        $this->get(route('admin.refunds.index', ['status' => 'all']))->assertOk()->assertViewHas('orders', fn ($list) => $list->total() === 2);
+        $verification = $seller->sellerVerifications()->create(['legal_name' => 'Tes', 'address' => 'Tes', 'bank_name' => 'Bank Tes',
+            'account_holder' => 'Tes', 'account_number' => '0012345678', 'identity_path' => 'unused', 'identity_mime' => 'image/png',
+            'status' => 'pending', 'created_at' => now()->subDays(3)]);
+        $verification->forceFill(['created_at' => now()->subDays(3)])->save();
+        $this->get(route('admin.sellers.index', ['search' => $seller->email, 'status' => 'pending', 'age' => 'overdue', 'owner' => 'unassigned']))
+            ->assertOk()->assertViewHas('verifications', fn ($list) => $list->total() === 1 && $list->first()->id === $verification->id);
+        $complaint = $order->complaint()->create(['reason' => 'Barang bermasalah', 'evidence_path' => 'unused',
+            'evidence_mime' => 'image/png', 'status' => 'return_required', 'reviewed_by' => $admin->id, 'created_at' => now()->subDays(3)]);
+        $this->get(route('admin.complaints.index', ['search' => $order->order_number, 'status' => 'open', 'owner' => 'mine', 'age' => 'overdue']))
+            ->assertOk()->assertViewHas('complaints', fn ($list) => $list->total() === 1 && $list->first()->id === $complaint->id);
+        $this->get(route('admin.complaints.index', ['search' => 'TIDAK-ADA']))->assertOk()
+            ->assertViewHas('complaints', fn ($list) => $list->total() === 0);
+    }
+
     private function order(string $status): array
     {
         $seller = User::factory()->create(['role' => 'seller']);

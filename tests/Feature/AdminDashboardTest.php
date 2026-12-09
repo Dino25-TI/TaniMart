@@ -151,6 +151,29 @@ class AdminDashboardTest extends TestCase
             ->assertSee(route('pesanan.invoice', $order))->assertDontSee('token-private-fixture');
     }
 
+    public function test_dashboard_charts_filters_and_management_pages_use_real_records(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $buyer = User::factory()->create(['name' => 'Pembeli Grafik']);
+        $new = $this->orderFor($buyer, 'TM-GRAFIK-BARU', 'selesai');
+        $new->update(['paid_at' => now()->subDay(), 'total' => 2000]);
+        $old = $this->orderFor($buyer, 'TM-GRAFIK-LAMA', 'selesai');
+        $old->update(['paid_at' => now()->subDays(40), 'total' => 3000]);
+        $cancelled = $this->orderFor($buyer, 'TM-GRAFIK-BATAL', 'dibatalkan');
+        $cancelled->update(['paid_at' => now(), 'total' => 9000]);
+        $this->actingAs($admin)->get(route('admin.dashboard', ['days' => 7, 'search' => 'TM-GRAFIK-BARU', 'status' => 'selesai']))
+            ->assertOk()->assertSee('Ringkasan Transaksi')->assertSee('Status Pesanan')->assertSee('Perlu Tindakan')
+            ->assertViewHas('chart', fn ($chart) => count($chart) === 7 && array_sum(array_column($chart, 'amount')) === 2000)
+            ->assertViewHas('recentOrders', fn ($orders) => $orders->count() === 1 && $orders->first()->id === $new->id)
+            ->assertViewHas('distribution', fn ($distribution) => array_sum(array_column($distribution, 'count')) === 3);
+        $this->get(route('admin.dashboard', ['days' => 90]))->assertOk()
+            ->assertViewHas('chart', fn ($chart) => count($chart) === 90 && array_sum(array_column($chart, 'amount')) === 5000);
+        $this->get(route('admin.users.index'))->assertOk()->assertSee('Daftar pengguna')->assertDontSee('Ringkasan Transaksi');
+        $this->get(route('admin.products.index'))->assertOk()->assertSee('Daftar produk')->assertDontSee('Ringkasan Transaksi');
+        $this->actingAs($buyer)->get(route('admin.users.index'))->assertRedirect('/');
+        $this->get(route('admin.products.index'))->assertRedirect('/');
+    }
+
     private function orderFor(User $buyer, string $number, string $status): Order
     {
         return Order::create([

@@ -4,12 +4,13 @@
 
 @section('content')
     <h1>Antrean refund</h1>
+    @include('admin.queue-filters', ['queueType' => 'refunds'])
     <section class="panel" aria-label="Pengembalian dana yang belum selesai">
-        <div class="panel-heading"><span>{{ $orders->total() }} pengembalian dana terbuka</span></div>
+        <div class="panel-heading"><span>{{ $orders->total() }} pengembalian dana sesuai filter</span></div>
         <div class="table-scroll" tabindex="0" role="region" aria-label="Daftar refund">
             <table>
                 <thead>
-                    <tr><th scope="col">Pesanan</th><th scope="col">Pembayaran</th><th scope="col">Nominal</th><th scope="col">Status</th></tr>
+                    <tr><th scope="col">Pesanan</th><th scope="col">Pembayaran</th><th scope="col">Nominal</th><th scope="col">Status</th><th>Admin konfirmasi</th><th>Umur pesanan</th></tr>
                 </thead>
                 <tbody>
                     @forelse($orders as $order)
@@ -27,9 +28,11 @@
                                     <small>Refund otomatis belum aktif.</small>
                                 @endif
                             </td>
+                            <td>{{ $owners[$order->refund_confirmed_by] ?? 'Belum dikonfirmasi admin' }}</td>
+                            <td>@include('admin.queue-age', ['started'=>$order->created_at, 'closed'=>$order->refund_status === 'completed', 'ended'=>$order->refund_completed_at])</td>
                         </tr>
                     @empty
-                        <tr><td colspan="4" class="empty">Tidak ada pengembalian dana yang perlu ditangani.</td></tr>
+                        <tr><td colspan="6" class="empty">Tidak ada pengembalian dana sesuai filter.</td></tr>
                     @endforelse
                 </tbody>
             </table>

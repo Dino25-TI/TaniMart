@@ -22,7 +22,7 @@ class AppServiceProvider extends ServiceProvider
         \Illuminate\Support\Facades\View::composer('admin.layout', function ($view) {
             $user = auth()->user();
             $view->with('adminTaskCounts', $user?->isAdmin()
-                ? app(\App\Services\AdminTaskCounts::class)->forAdmin($user->id) : []);
+                ? ($view->getData()['taskCounts'] ?? app(\App\Services\AdminTaskCounts::class)->forAdmin($user->id)) : []);
         });
     }
 }

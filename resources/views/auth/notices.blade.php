@@ -10,7 +10,8 @@
 <body>
 @include('partials.navbar')
 <main class="verification-main">
-    <h1>Notifikasi</h1>
+    <h1>Notifikasi Marketplace</h1>
+    <p class="muted">Aktivitas belanja dan jualan pribadi akun Anda.</p>
     @forelse($notices as $notice)
         <article class="panel order-details">
             <p>{{ $notice->message }}</p><small>{{ $notice->created_at }}</small>

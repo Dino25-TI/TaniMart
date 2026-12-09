@@ -71,11 +71,12 @@ class AdminWithdrawalController extends Controller
         return back()->with($saved ? 'success' : 'error', $saved ? 'Pengajuan dilepas untuk ditinjau kembali.' : 'Pengajuan tidak dapat dilepas.');
     }
 
-    public function index()
+    public function index(Request $request)
     {
-        $withdrawals = SellerWithdrawal::with('seller')->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")
-            ->latest('id')->paginate(15);
-        return response()->view('admin.withdrawals', compact('withdrawals'))->header('Cache-Control', 'private, no-store');
+        $withdrawals = app(\App\Services\AdminQueue::class)->apply(SellerWithdrawal::with('seller'), $request, 'withdrawals')
+            ->paginate(15)->withQueryString();
+        $owners = User::whereIn('id', $withdrawals->pluck('claimed_by')->filter())->pluck('name', 'id');
+        return response()->view('admin.withdrawals', compact('withdrawals', 'owners'))->header('Cache-Control', 'private, no-store');
     }
 
     public function show(SellerWithdrawal $withdrawal)

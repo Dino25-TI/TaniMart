@@ -18,10 +18,11 @@ class MarketplaceActivity
         }
     }
 
-    public function notify(int $userId, string $key, string $message, string $path): void
+    public function notify(int $userId, string $key, string $message, string $path, ?string $scope = null): void
     {
         DB::table('marketplace_notices')->insertOrIgnore([
             'user_id' => $userId, 'event_key' => $key, 'message' => $message,
+            'scope' => $scope ?? (str_starts_with($path, '/admin/') ? 'admin' : 'marketplace'),
             'path' => $path, 'created_at' => now(), 'updated_at' => now(),
         ]);
     }

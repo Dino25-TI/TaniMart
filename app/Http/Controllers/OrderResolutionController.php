@@ -177,9 +177,12 @@ class OrderResolutionController extends Controller
     private function notifyParticipants(Order $order, string $key, string $message): void
     {
         $users = $order->items()->whereNotNull('seller_id')->pluck('seller_id')->push($order->user_id);
-        $users = $users->merge(\App\Models\User::where('role', 'admin')->pluck('id'))->filter()->unique();
+        $users = $users->filter()->unique();
         foreach ($users as $id) {
             app(MarketplaceActivity::class)->notify($id, "order-{$order->id}-$key", $message, "/pesanan/{$order->id}/penyelesaian");
+        }
+        foreach (\App\Models\User::where('role', 'admin')->pluck('id') as $id) {
+            app(MarketplaceActivity::class)->notify($id, "order-{$order->id}-$key", $message, "/pesanan/{$order->id}/penyelesaian", 'admin');
         }
     }
 }

@@ -11,12 +11,10 @@ use Illuminate\Support\Facades\Storage;
 
 class AdminSellerVerificationController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $verifications = SellerVerification::with('user:id,name,email')
-            ->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")
-            ->latest('id')
-            ->paginate(15);
+        $verifications = app(\App\Services\AdminQueue::class)->apply(SellerVerification::with(['user:id,name,email', 'reviewer:id,name']), $request, 'verifications')
+            ->paginate(15)->withQueryString();
 
         return view('admin.sellers.index', compact('verifications'));
     }

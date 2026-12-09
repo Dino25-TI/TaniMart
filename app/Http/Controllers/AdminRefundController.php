@@ -11,16 +11,15 @@ use Illuminate\Support\Str;
 
 class AdminRefundController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $orders = Order::whereIn('status', ['dibatalkan', 'batal'])
+        $query = Order::with('user')->whereIn('status', ['dibatalkan', 'batal'])
             ->whereNotNull('paid_at')
-            ->whereIn('refund_status', ['pending', 'processing', 'manual_review'])
-            ->orderBy('paid_at')
-            ->orderBy('id')
-            ->paginate(15);
+            ->whereNotNull('refund_status');
+        $orders = app(\App\Services\AdminQueue::class)->apply($query, $request, 'refunds')->paginate(15)->withQueryString();
+        $owners = \App\Models\User::whereIn('id', $orders->pluck('refund_confirmed_by')->filter())->pluck('name', 'id');
 
-        return view('admin.refunds.index', compact('orders'));
+        return view('admin.refunds.index', compact('orders', 'owners'));
     }
 
     public function complete(Request $request, Order $order)
