@@ -1369,6 +1369,14 @@
 
     </section>
 
+<section style="background:white;border:1px solid #dce5de;border-radius:16px;padding:24px;margin-top:24px" id="rekening-refund">
+    <form action="{{ route('refund.account.update') }}" method="POST">
+        @csrf
+        @method('PUT')
+        @include('auth.refund-fields', ['refundUser' => $user])
+        <button type="submit" class="tp-btn">Simpan rekening refund</button>
+    </form>
+</section>
 </main>
 
 @include('partials.footer')

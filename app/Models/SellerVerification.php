@@ -9,6 +9,7 @@ class SellerVerification extends Model
     protected $fillable = [
         'legal_name', 'address', 'bank_name', 'account_holder', 'account_number',
         'identity_path', 'identity_mime', 'status', 'reviewed_by', 'review_note', 'reviewed_at',
+        'is_account_change',
     ];
 
     protected $casts = [

@@ -54,7 +54,7 @@ class AdminSellerVerificationController extends Controller
             $user = User::whereKey($verification->user_id)->lockForUpdate()->firstOrFail();
             $locked = SellerVerification::whereKey($verification->id)->lockForUpdate()->firstOrFail();
 
-            if ($locked->status !== 'pending' || !$user->isUser()) {
+            if ($locked->status !== 'pending' || $user->isAdmin()) {
                 return false;
             }
 
@@ -66,6 +66,9 @@ class AdminSellerVerificationController extends Controller
             if ($decision['status'] === 'approved') {
                 $user->update(['role' => 'seller']);
             }
+            app(\App\Services\MarketplaceActivity::class)->notify($user->id, "verification-{$locked->id}-{$locked->status}",
+                'Verifikasi penjual: ' . ($locked->status === 'approved' ? 'disetujui' : 'ditolak'), '/verifikasi-penjual');
+            app(\App\Services\MarketplaceActivity::class)->audit('seller-verification', $locked->id, $locked->status, $decision['review_note'] ?? null);
 
             return true;
         }, 3);

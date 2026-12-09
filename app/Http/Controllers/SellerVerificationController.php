@@ -17,7 +17,9 @@ class SellerVerificationController extends Controller
     {
         $verification = $request->user()->sellerVerifications()->latest('id')->first();
 
-        return view('seller.verification', compact('verification'));
+        $accountChange = $request->user()->isSeller() && ($request->boolean('ubah_rekening')
+            || ($verification?->is_account_change && $verification->status === 'rejected'));
+        return view('seller.verification', compact('verification', 'accountChange'));
     }
 
     public function store(Request $request)
@@ -29,18 +31,22 @@ class SellerVerificationController extends Controller
             'account_holder' => ['required', 'string', 'max:100'],
             'account_number' => ['required', 'string', 'regex:/^[0-9]{5,32}$/'],
             'identity_document' => ['required', 'image', 'mimes:jpg,jpeg,png', 'max:3072'],
+            'account_change' => ['nullable', 'boolean'],
         ]);
 
         $document = $request->file('identity_document');
         $data['address'] = $data['seller_address'];
-        unset($data['identity_document'], $data['seller_address']);
+        $accountChange = $request->boolean('account_change');
+        $data['is_account_change'] = $accountChange;
+        unset($data['identity_document'], $data['seller_address'], $data['account_change']);
         $path = 'seller-verifications/' . Str::uuid() . '.enc';
         $disk = Storage::disk('local');
 
         try {
-            DB::transaction(function () use ($request, $data, $document, $disk, $path) {
+            DB::transaction(function () use ($request, $data, $document, $disk, $path, $accountChange) {
                 $user = User::whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
-                if ($user->canSell() || $user->sellerVerifications()->where('status', 'pending')->exists()) {
+                if ($user->isAdmin() || $user->sellerVerifications()->where('status', 'pending')->exists()
+                    || ($user->sellerVerifications()->where('status', 'approved')->exists() && !($user->isSeller() && $accountChange))) {
                     throw ValidationException::withMessages(['identity_document' => 'Akun sudah terverifikasi atau pengajuan masih ditinjau.']);
                 }
 
@@ -48,10 +54,15 @@ class SellerVerificationController extends Controller
                     throw ValidationException::withMessages(['identity_document' => 'Dokumen gagal disimpan. Coba unggah kembali.']);
                 }
 
-                $user->sellerVerifications()->create($data + [
+                $verification = $user->sellerVerifications()->create($data + [
                     'identity_path' => $path,
                     'identity_mime' => $document->getMimeType(),
                 ]);
+                foreach (User::where('role', 'admin')->pluck('id') as $adminId) {
+                    app(\App\Services\MarketplaceActivity::class)->notify($adminId, "verification-{$verification->id}-new",
+                        $accountChange ? 'Pengajuan perubahan rekening penjual.' : 'Pengajuan verifikasi penjual baru.',
+                        "/admin/seller-verifications/{$verification->id}");
+                }
             }, 3);
         } catch (Throwable $e) {
             $disk->delete($path);

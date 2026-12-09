@@ -11,6 +11,7 @@ class Kernel extends ConsoleKernel
 {
     protected function schedule(Schedule $schedule): void
     {
+        $schedule->command('marketplace:maintain-orders')->everyMinute()->withoutOverlapping(10);
         // Sinkronisasi status pembayaran
         $schedule->call(function () {
             $result = Artisan::call('midtrans:sync-pending');
@@ -34,6 +35,10 @@ class Kernel extends ConsoleKernel
             ]);
         })
             ->name('midtrans-retry-cancellations')
+            ->everyFiveMinutes()
+            ->withoutOverlapping(10);
+
+        $schedule->command('midtrans:process-refunds')
             ->everyFiveMinutes()
             ->withoutOverlapping(10);
     }

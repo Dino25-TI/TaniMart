@@ -19,6 +19,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        \Illuminate\Support\Facades\View::composer('admin.layout', function ($view) {
+            $user = auth()->user();
+            $view->with('adminTaskCounts', $user?->isAdmin()
+                ? app(\App\Services\AdminTaskCounts::class)->forAdmin($user->id) : []);
+        });
     }
 }

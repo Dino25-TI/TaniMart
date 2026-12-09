@@ -1049,7 +1049,11 @@
                                             {{ auth()->user()->email }}
                                         </small>
 
-                                        @if(auth()->user()->isAdmin())
+        <a href="{{ route('notices.index') }}" class="tm-dropdown-item"><i class="fa-solid fa-bell" aria-hidden="true"></i><span>Notifikasi</span></a>
+                                @if(auth()->user()->canSell())
+<a href="{{ route('seller.wallet') }}" class="tm-dropdown-item"><i class="fa-solid fa-wallet" aria-hidden="true"></i><span>Saldo penjual</span></a>
+                                @endif
+                                @if(auth()->user()->isAdmin())
                                             <span class="tm-role-tag tm-role-admin">
                                                 🛡️ Administrator
                                             </span>

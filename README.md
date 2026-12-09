@@ -9,6 +9,20 @@
 
 ## Pengujian pembayaran TaniMart
 
+### Setelah menarik pembaruan branch dino
+
+Jalankan dari folder proyek:
+
+```sh
+git pull origin dino
+php artisan migrate
+php artisan optimize:clear
+```
+
+Konfigurasi `.env`, kata sandi aplikasi SMTP, kredensial Midtrans/Gemini, database, serta lampiran privat tidak ikut Git. Tiap anggota tim memakai konfigurasi lokalnya sendiri. Jalankan `php artisan schedule:work` di terminal terpisah untuk scheduler lokal.
+
+Opsional, hanya untuk database demo lokal: `php artisan db:seed --class=LocalDemoSeeder` membuat akun dan produk contoh. Seeder ini juga mengatur ulang kata sandi akun demo menjadi `123456`, jadi jangan jalankan pada database berisi akun sungguhan. Seeder tidak dijalankan otomatis ketika pull atau migrasi.
+
 Aktifkan ekstensi PHP `pdo_sqlite`, lalu jalankan tes dari direktori proyek.
 
 ```sh
@@ -29,6 +43,56 @@ Untuk memeriksa webhook Sandbox tanpa polling, gunakan pesanan tes baru dan cata
 - Checkout, webhook, dan kedua command Midtrans berjalan langsung. Pisahkan pengaturan worker jika deployment menggunakan driver antrean asinkron untuk pekerjaan lain.
 - Untuk investigasi, cocokkan waktu kejadian, ID pesanan, jenis error, dan status HTTP. Simpan token Snap, signature, dan kredensial di luar log dan tangkapan layar.
 - Status `refund_status=pending` berarti pengembalian dana masih perlu diproses dan dikonfirmasi.
+
+## Saldo dan pencairan penjual
+
+### Audit alur 9 Desember 2026
+
+- Penjual dapat memberi satu tanggapan komplain melalui halaman **Pengiriman, komplain dan retur**. Tanggapan terlihat oleh pembeli, penjual terkait, dan admin. Keputusan akhir tetap dilakukan admin. Alur retur diterima menambah stok tepat sekali dan refund tetap antre sampai terkonfirmasi.
+- Perubahan status pesanan/refund melalui model segera menghasilkan notifikasi per akun. Scheduler tetap memeriksa perubahan dari pembaruan langsung database. Pengajuan pembatalan memberi notifikasi kepada penjual dan penolakan memberi notifikasi kepada pembeli.
+- **Aktivitas** menyimpan pelaksana, waktu, alasan keputusan, dan tautan ke detail/bukti. Tanggapan penjual disimpan sekali agar tidak dapat ditulis ulang sesudah ditinjau.
+- Saldo yang kekurangan dana karena refund memblokir pencairan dan memberi pemberitahuan admin. Pengajuan pencairan ditolak hanya setelah admin memastikan belum mentransfer dana. Rekening yang masih ditinjau tidak menggantikan rekening yang sudah disetujui atau salinan rekening pada pengajuan lama.
+- TaniAI memakai panduan aplikasi untuk verifikasi penjual, refund, komplain, COD, dan pencairan. Kegagalan Gemini ditandai sebagai jawaban panduan lokal. Sapaan tidak lagi menyisipkan produk acak.
+
+Tes otomatis menggunakan database SQLite sementara, Midtrans tiruan, dan bukti transfer dummy. Pengujian transaksi Sandbox sungguhan, transfer bank, pelacakan kurir eksternal, serta konkurensi MySQL di deployment perlu diverifikasi terpisah. `schedule:list` hanya membuktikan jadwal terdaftar, bukan memastikan cron deployment aktif.
+
+Untuk uji manual: buat pesanan Sandbox, bayar, periksa notifikasi penjual, proses dan masukkan resi, konfirmasi diterima sebagai pembeli, ajukan pencairan sebagai penjual, lalu tinjau sebagai admin. Pada pesanan lain, ajukan komplain saat dikirim, beri tanggapan sebagai penjual, tentukan retur/refund sebagai admin, dan cocokkan stok, saldo, progres serta bukti refund. Gunakan data dan transfer simulasi selama Sandbox.
+
+### Penyelesaian transaksi dan tindak lanjut
+
+Menu **Tindak lanjut** menampilkan pesanan berbayar yang belum dikirim setelah 48 jam, verifikasi dan komplain yang menunggu 48 jam, serta pencairan yang lama ditangani. Scheduler mengirim pengingat paling banyak sekali sehari per kasus kepada pihak yang perlu bertindak.
+
+Admin yang menangani pencairan aktif tidak dapat dicabut perannya atau dihapus. Admin lain dapat mengambil alih setelah 24 jam, atau setelah penanggung jawab kehilangan akses admin, dengan alasan dan konfirmasi hasil pemeriksaan bahwa dana belum ditransfer. Riwayat pengalihan tercatat di **Aktivitas**.
+
+Pengiriman wajib menyertakan nomor resi dari kurir. Validasi aplikasi memeriksa format dan kelengkapan; keabsahan resi tetap diperiksa ke kurir.
+
+Penyelesaian transfer refund dan pencairan wajib menyertakan referensi, nominal, bukti gambar, dan konfirmasi pencocokan rekening tujuan. Menu **Catatan transfer** menyimpan salinan rekening serta referensi yang unik per lingkungan Sandbox atau produksi. Ini adalah pencatatan hasil pemeriksaan admin atas bank, belum merupakan verifikasi otomatis bank.
+
+Checkout mempunyai batas pembayaran 30 menit. Jadwal `marketplace:maintain-orders` berjalan setiap menit. Pesanan tanpa sesi pembayaran dibatalkan secara lokal setelah batas waktu, dan reservasi stok dipulihkan sekali. Pesanan yang mempunyai sesi Midtrans melewati antrean pembatalan gateway sebelum stok dilepas.
+
+Admin mencatat bukti barang tiba melalui halaman **Pengiriman dan komplain**. Setelah dua hari sejak pencatatan tersebut, pesanan diselesaikan otomatis jika tidak ada komplain terbuka atau refund. Pesanan yang dikirim tujuh hari tanpa bukti tiba masuk notifikasi tindak lanjut admin.
+
+Pembeli mengajukan komplain sekali sebelum pesanan selesai. Admin menolak, meminta retur dengan petunjuk alamat, atau menyetujui refund tanpa retur. Pembeli mencatat resi retur dan penjual mengonfirmasi barang kembali untuk memulihkan stok sekali. Jika pengembalian macet, admin dapat memutuskan refund melalui halaman komplain; stok dipulihkan otomatis hanya setelah konfirmasi penerimaan retur oleh penjual.
+
+Pencairan wajib diambil oleh satu admin sebelum transfer. Pengajuan yang sedang ditangani hanya dapat diselesaikan atau dilepas oleh admin tersebut. Pelepasan memerlukan alasan dan konfirmasi bahwa dana belum ditransfer. Hasil transfer yang belum pasti perlu dicocokkan dengan bank terlebih dahulu. Menu **Aktivitas** mencatat pelaksana dan waktu keputusan.
+
+Penjual dapat mengajukan perubahan rekening dengan dokumen identitas baru. Rekening lama tetap digunakan sampai admin menyetujui perubahan. Pengajuan pencairan yang sudah tercatat mempertahankan salinan rekening tujuannya. Mutasi saldo mencatat perubahan per pesanan dan pencairan serta direkonsiliasi saat halaman saldo dibuka dan lewat scheduler.
+
+Notifikasi tersedia dari menu akun dan panel admin. Status pesanan dan refund diperbarui lewat pemeriksaan berkala, sedangkan keputusan verifikasi, komplain, dan pencairan membuat notifikasi saat disimpan.
+
+Tautan **Lupa kata sandi** menggunakan token sekali pakai dari password broker Laravel. Atur SMTP deployment agar email benar-benar terkirim. Pengujian otomatis memakai email tiruan dan tidak membuktikan koneksi SMTP di laptop tim.
+
+Untuk Gmail SMTP lokal, gunakan `MAIL_HOST=smtp.gmail.com`, `MAIL_PORT=587`, `MAIL_ENCRYPTION=tls`, dan `MAIL_MAILER=smtp`. Isi `MAIL_USERNAME` serta `MAIL_FROM_ADDRESS` dengan Gmail pengirim yang sama. Isi `MAIL_PASSWORD` dengan App Password akun Google yang mengaktifkan verifikasi dua langkah. Simpan kredensial hanya di `.env`. Setelah disimpan, jalankan `php artisan config:clear`, lalu uji menu **Lupa kata sandi** memakai email penerima yang dimiliki sendiri.
+
+Penjual membuka `/saldo-penjual` dari menu akun. Pembayaran Midtrans tercatat masuk saldo tertahan dan tersedia setelah pesanan selesai tanpa refund. Pengajuan mencadangkan saldo sampai admin menolak atau mencatat transfer selesai melalui `/admin/withdrawals`. Transfer selesai wajib menyertakan referensi dan gambar bukti. Penjual hanya dapat membuka buktinya sendiri.
+
+Rekening pencairan berasal dari pengajuan verifikasi yang disetujui admin. Penjual lama dapat mengajukan verifikasi rekening melalui halaman verifikasi penjual. Nominal memakai subtotal produk tanpa biaya platform. Saldo Sandbox dipisahkan dari produksi. Catatan pembayaran historis sebelum migrasi pencairan dianggap Sandbox sesuai lingkungan proyek saat migrasi dibuat.
+
+## Pemrosesan refund
+
+Pesanan berbayar yang dibatalkan otomatis masuk **Refund** di panel admin. Scheduler `midtrans:process-refunds` memverifikasi kanal pembayaran dari Midtrans setiap lima menit. Untuk BNI VA dan transfer bank lainnya yang dikenali sebagai `bank_transfer` atau `echannel`, admin melakukan transfer di luar aplikasi dan mencatat nominal serta referensi transfer yang sudah berhasil.
+
+`MIDTRANS_AUTO_REFUNDS=false` adalah pengaturan bawaan. Untuk menguji jalur otomatis, aktifkan hanya pada lingkungan Sandbox dan gunakan transaksi QRIS atau e-wallet yang mendukung refund. Sistem memverifikasi transaksi dan nominal, mengirim permintaan dengan referensi yang sama jika perlu mengulang, dan menandai selesai setelah status Midtrans mengonfirmasi refund penuh dengan referensi yang cocok. Aktivasi produksi perlu pengujian di Sandbox dan konfirmasi kemampuan refund akun Midtrans.
 
 ## Menyamakan skema database tim
 

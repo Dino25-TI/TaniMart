@@ -8,6 +8,10 @@ use App\Http\Controllers\CancellationController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AdminOrderController;
+use App\Http\Controllers\AdminRefundController;
+use App\Http\Controllers\AdminWithdrawalController;
+use App\Http\Controllers\SellerWalletController;
+use App\Http\Controllers\RefundAccountController;
 use App\Http\Controllers\AdminSellerVerificationController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ChatController;
@@ -20,6 +24,9 @@ use App\Http\Controllers\SellerVerificationController;
 use App\Http\Middleware\EnsureSeller;
 
 use App\Models\Product;
+use App\Http\Controllers\OrderResolutionController;
+use App\Http\Controllers\MarketplaceNoticeController;
+use App\Http\Controllers\PasswordRecoveryController;
 
 /*
 |--------------------------------------------------------------------------
@@ -32,6 +39,10 @@ use App\Models\Product;
 // ===================================
 
 Route::middleware('guest')->group(function () {
+    Route::get('/lupa-password', [PasswordRecoveryController::class, 'requestForm'])->name('password.request');
+    Route::post('/lupa-password', [PasswordRecoveryController::class, 'send'])->middleware('throttle:5,1')->name('password.email');
+    Route::get('/reset-password/{token}', [PasswordRecoveryController::class, 'resetForm'])->name('password.reset');
+    Route::post('/reset-password', [PasswordRecoveryController::class, 'reset'])->middleware('throttle:5,1')->name('password.update');
 
     Route::get('/login', [
         AuthController::class, 'showLoginForm'
@@ -132,6 +143,37 @@ Route::prefix('admin')
 
         Route::get('/orders', [AdminOrderController::class, 'index'])->name('orders.index');
         Route::get('/orders/{order}', [AdminOrderController::class, 'show'])->name('orders.show');
+        Route::get('/refunds', [AdminRefundController::class, 'index'])->name('refunds.index');
+        Route::get('/withdrawals', [AdminWithdrawalController::class, 'index'])->name('withdrawals.index');
+        Route::get('/withdrawals/{withdrawal}', [AdminWithdrawalController::class, 'show'])->name('withdrawals.show');
+        Route::post('/withdrawals/{withdrawal}/review', [AdminWithdrawalController::class, 'review'])->name('withdrawals.review');
+        Route::post('/withdrawals/{withdrawal}/claim', [AdminWithdrawalController::class, 'claim'])->name('withdrawals.claim');
+        Route::post('/withdrawals/{withdrawal}/release', [AdminWithdrawalController::class, 'release'])->name('withdrawals.release');
+        Route::post('/withdrawals/{withdrawal}/reassign', [AdminWithdrawalController::class, 'reassign'])->name('withdrawals.reassign');
+        Route::post('/orders/{order}/delivered', [OrderResolutionController::class, 'delivered'])->name('orders.delivered');
+        Route::post('/orders/{order}/complaint', [OrderResolutionController::class, 'decide'])->name('orders.complaint.review');
+        Route::get('/complaints', function () {
+            $complaints = \App\Models\OrderComplaint::with('order')->latest('id')->paginate(20);
+            return view('admin.complaints', compact('complaints'));
+        })->name('complaints.index');
+        Route::get('/activity', function () {
+            $entries = \Illuminate\Support\Facades\DB::table('marketplace_audit_entries as e')
+                ->leftJoin('users as u', 'u.id', '=', 'e.actor_id')
+                ->select('e.*', 'u.name as actor_name')->orderByDesc('e.id')->paginate(30);
+            return view('admin.activity', compact('entries'));
+        })->name('activity.index');
+        Route::get('/follow-up', function () {
+            $queues = [];
+            foreach (app(\App\Services\MarketplaceFollowup::class)->queries() as $kind => $query) {
+                $queues[$kind] = $query->paginate(10, ['*'], $kind . '_page')->withQueryString();
+            }
+            return view('admin.follow-up', compact('queues'));
+        })->name('follow-up.index');
+        Route::get('/transfer-records', function () {
+            $receipts = \Illuminate\Support\Facades\DB::table('manual_transfer_receipts')->orderByDesc('id')->paginate(20);
+            return response()->view('admin.transfer-records', compact('receipts'))->header('Cache-Control', 'private, no-store');
+        })->name('transfer-records.index');
+        Route::post('/orders/{order}/refund/complete', [AdminRefundController::class, 'complete'])->name('refunds.complete');
 
         Route::get('/seller-verifications', [AdminSellerVerificationController::class, 'index'])->name('sellers.index');
         Route::get('/seller-verifications/{verification}', [AdminSellerVerificationController::class, 'show'])->name('sellers.show');
@@ -148,6 +190,19 @@ Route::prefix('admin')
 Route::middleware('auth')->group(function () {
 
     Route::get('/verifikasi-penjual', [SellerVerificationController::class, 'show'])->name('seller.verification.show');
+    Route::get('/notifikasi', [MarketplaceNoticeController::class, 'index'])->name('notices.index');
+    Route::post('/notifikasi/{notice}/baca', [MarketplaceNoticeController::class, 'read'])->name('notices.read');
+    Route::get('/pesanan/{order}/penyelesaian', [OrderResolutionController::class, 'show'])->name('orders.resolution');
+    Route::post('/pesanan/{order}/komplain', [OrderResolutionController::class, 'complain'])->name('orders.complain');
+    Route::post('/pesanan/{order}/komplain/tanggapan', [OrderResolutionController::class, 'respond'])->name('orders.complaint.respond');
+    Route::post('/pesanan/{order}/retur', [OrderResolutionController::class, 'returnShipment'])->name('orders.return.ship');
+    Route::post('/pesanan/{order}/retur/terima', [OrderResolutionController::class, 'receiveReturn'])->name('orders.return.receive');
+    Route::get('/pesanan/{order}/bukti/{kind}', [OrderResolutionController::class, 'proof'])->name('orders.resolution.proof');
+    Route::get('/saldo-penjual', [SellerWalletController::class, 'index'])->middleware(EnsureSeller::class)->name('seller.wallet');
+    Route::post('/saldo-penjual/pencairan', [SellerWalletController::class, 'store'])->middleware(EnsureSeller::class)->name('seller.withdrawals.store');
+    Route::get('/pencairan/{withdrawal}/bukti', [AdminWithdrawalController::class, 'proof'])->name('withdrawals.proof');
+    Route::put('/profil/rekening-refund', [RefundAccountController::class, 'update'])->name('refund.account.update');
+    Route::get('/pesanan/{order}/bukti-refund', [RefundAccountController::class, 'proof'])->name('refund.proof');
     Route::post('/verifikasi-penjual', [SellerVerificationController::class, 'store'])
         ->middleware('throttle:5,1')->name('seller.verification.store');
 
@@ -679,6 +734,9 @@ Route::get('/konsultasi', [
 ])->name('konsultasi');
 
 // Kirim pertanyaan ke Gemini atau AI lokal.
+Route::get('/konsultasi/lampiran/{message}', [TaniAiHistoryController::class, 'attachment'])
+    ->middleware('auth')->name('konsultasi.lampiran');
+
 Route::post('/konsultasi', [
     TaniAiHistoryController::class, 'tanya'
 ])->middleware('throttle:25,1')

@@ -81,6 +81,10 @@ class AuthController extends Controller
             'name' => 'required|string|max:100',
             'email' => 'required|string|email|max:255|unique:users',
             'phone' => 'nullable|string|max:20',
+            'buyer_address' => 'required|string|max:500',
+            'refund_bank' => 'required|string|max:80',
+            'refund_account_holder' => 'required|string|max:100',
+            'refund_account_number' => ['required', 'string', 'regex:/^[0-9]{5,32}$/'],
             'password' => 'required|string|min:6|confirmed',
         ], [
             'name.required' => 'Nama lengkap wajib diisi.',
@@ -102,6 +106,10 @@ class AuthController extends Controller
             'role' => $role,
             'password' => Hash::make($validated['password']),
         ]);
+
+        $user->forceFill(collect($validated)->only([
+            'buyer_address', 'refund_bank', 'refund_account_holder', 'refund_account_number',
+        ])->all())->save();
 
         Auth::login($user);
         $request->session()->regenerate();

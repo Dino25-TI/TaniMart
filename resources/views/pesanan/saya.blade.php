@@ -1459,6 +1459,14 @@
                 >
 
                     <!-- CARD HEADER -->
+                    @if(in_array($order->status, ['belum_bayar', 'pending'], true))
+                        <p style="padding:12px 20px" data-payment-deadline="{{ $order->paymentDeadline()->toIso8601String() }}">
+                            Batas bayar {{ $order->paymentDeadline()->format('d/m H:i') }} <span></span>
+                        </p>
+                    @endif
+                    @if($order->status === 'dikirim' || $order->complaint()->exists())
+                        <p style="padding:12px 20px"><a href="{{ route('orders.resolution', $order) }}">Pengiriman, komplain dan retur</a></p>
+                    @endif
 
                     <div class="os-card-header">
 
@@ -1979,12 +1987,17 @@
 
                         @if(
                             $order->shopee_status === 'dibatalkan' &&
-                            $order->refund_status === 'pending'
+                            $order->refund_status_label
                         )
 
                             <div class="os-notice info">
                                 <i class="fa-solid fa-wallet"></i>
-                                Pengembalian dana perlu diproses.
+                                {{ $order->refund_status_label }}.
+                                @if($order->refund_proof_path && $order->refund_status === 'completed')
+                                    <a href="{{ route('refund.proof', $order) }}" target="_blank" rel="noopener">Lihat bukti transfer refund</a>
+                                @elseif($order->refund_status !== 'completed' && !auth()->user()->hasRefundAccount())
+                                    <a href="{{ route('profil') }}#rekening-refund">Lengkapi rekening refund</a>
+                                @endif
                             </div>
 
                         @endif
@@ -2710,5 +2723,18 @@ document.querySelectorAll('#starPicker i').forEach(function (star) {
     }
 </script>
 
+<script>
+    const paymentDeadlines = document.querySelectorAll('[data-payment-deadline]');
+    function updateDeadlines() {
+        paymentDeadlines.forEach(element => {
+            const seconds = Math.max(0, Math.ceil((Date.parse(element.dataset.paymentDeadline) - Date.now()) / 1000));
+            element.querySelector('span').textContent = seconds > 0
+                ? ' · ' + Math.floor(seconds / 60) + 'm ' + (seconds % 60) + 's'
+                : ' · Sedang diperiksa untuk pembatalan';
+        });
+    }
+    updateDeadlines();
+    if (paymentDeadlines.length) setInterval(updateDeadlines, 1000);
+</script>
 </body>
 </html>

@@ -12,7 +12,10 @@ class TaniAiMessage extends Model
     protected $fillable = [
         'role',
         'content',
+        'attachment',
     ];
+
+    protected $casts = ['attachment' => 'array'];
 
     public function conversation(): BelongsTo
     {

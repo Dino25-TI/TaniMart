@@ -384,7 +384,8 @@
                     <span>Masuk ke Akun</span>
                     <i class="fa-solid fa-arrow-right"></i>
                 </button>
-            </form>
+            <p><a href="{{ route('password.request') }}">Lupa kata sandi?</a></p>
+</form>
 
             <div class="auth-footer">
                 Belum punya akun? <a href="{{ route('register') }}">Daftar Sekarang</a>

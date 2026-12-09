@@ -163,6 +163,12 @@ class CancellationController extends Controller
                     'cancellation_reason' => $data['reason'],
                 ]);
 
+            foreach ($sellerIds->unique() as $sellerId) {
+                app(\App\Services\MarketplaceActivity::class)->notify($sellerId,
+                    "order-{$locked->id}-cancellation-" . ($attempts + 1),
+                    "Pengajuan pembatalan {$locked->order_number} menunggu tanggapan Anda.", '/pesanan-masuk');
+            }
+            app(\App\Services\MarketplaceActivity::class)->audit('order', $locked->id, 'cancellation-requested', $data['reason']);
             return [
                 'success',
                 'Pengajuan pembatalan ke-' . ($attempts + 1) .
@@ -267,6 +273,10 @@ class CancellationController extends Controller
                 $approval->update([
                     'status' => 'rejected',
                 ]);
+                app(\App\Services\MarketplaceActivity::class)->notify($locked->user_id,
+                    "order-{$locked->id}-cancellation-{$locked->cancellation_attempts}-rejected",
+                    "Pengajuan pembatalan {$locked->order_number} ditolak penjual.", '/pesanan-saya');
+                app(\App\Services\MarketplaceActivity::class)->audit('order', $locked->id, 'cancellation-rejected');
 
                 return [
                     'success',

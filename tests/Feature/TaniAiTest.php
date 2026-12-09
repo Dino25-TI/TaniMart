@@ -6,11 +6,96 @@ use App\Models\TaniAiConversation;
 use App\Models\User;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Http\UploadedFile;
 use PDO;
 use Tests\TestCase;
 
 class TaniAiTest extends TestCase
 {
+    public function test_image_attachment_is_sent_to_gemini_and_only_owner_can_access_or_delete_it(): void
+    {
+        Storage::fake('local');
+        Http::fake(['https://generativelanguage.googleapis.com/*' => Http::response([
+            'candidates' => [['content' => ['parts' => [['text' => 'Daun terlihat menguning.']]]]],
+        ])]);
+        $owner = User::factory()->create();
+        $file = UploadedFile::fake()->image('daun.png');
+        $this->actingAs($owner)->post(route('konsultasi.tanya'), ['lampiran' => $file])->assertRedirect();
+        $conversation = TaniAiConversation::sole();
+        $message = $conversation->messages()->where('role', 'user')->sole();
+        Storage::disk('local')->assertExists($message->attachment['path']);
+        Http::assertSent(fn (Request $request) => data_get($request->data(), 'contents.0.parts.1.inline_data.mime_type') === 'image/png'
+            && base64_decode(data_get($request->data(), 'contents.0.parts.1.inline_data.data')) === file_get_contents($file->getRealPath()));
+        $url = route('konsultasi.lampiran', $message->id);
+        $this->get($url)->assertOk()->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->get(route('konsultasi', ['percakapan' => $conversation->id]))->assertOk()->assertSee('daun.png');
+        $this->actingAs(User::factory()->create())->get($url)->assertNotFound();
+        $this->actingAs($owner)->delete(route('konsultasi.riwayat.hapus', $conversation))->assertRedirect();
+        Storage::disk('local')->assertMissing($message->attachment['path']);
+    }
+
+    public function test_invalid_oversized_and_guest_attachments_are_rejected(): void
+    {
+        Storage::fake('local');
+        Http::fake();
+        $this->post(route('konsultasi.tanya'), ['lampiran' => UploadedFile::fake()->createWithContent('catatan.txt', 'Catatan kebun')])
+            ->assertSessionHasErrors('lampiran');
+        $this->actingAs(User::factory()->create());
+        foreach ([UploadedFile::fake()->create('besar.pdf', 5121, 'application/pdf'),
+            UploadedFile::fake()->createWithContent('script.php', '<?php echo 1;')] as $file) {
+            $this->post(route('konsultasi.tanya'), ['lampiran' => $file])->assertSessionHasErrors('lampiran');
+        }
+        Http::assertNothingSent();
+        $this->assertDatabaseCount('tani_ai_messages', 0);
+    }
+
+    public function test_pdf_and_text_documents_are_forwarded_with_their_actual_mime_type(): void
+    {
+        Storage::fake('local');
+        Http::fake(['https://generativelanguage.googleapis.com/*' => Http::response([
+            'candidates' => [['content' => ['parts' => [['text' => 'Berikut ringkasan catatan kebun.']]]]],
+        ])]);
+        $this->actingAs(User::factory()->create());
+        foreach ([['catatan.txt', 'text/plain', 'Catatan penyiraman kebun'],
+            ['catatan.pdf', 'application/pdf', "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF"]] as [$name, $mime, $bytes]) {
+            $this->post(route('konsultasi.tanya'), [
+                'pertanyaan' => 'Ringkas catatan ini',
+                'lampiran' => UploadedFile::fake()->createWithContent($name, $bytes),
+            ])->assertSessionHasNoErrors()->assertRedirect();
+            Http::assertSent(fn (Request $request) => collect(data_get($request->data(), 'contents.0.parts'))->contains(
+                fn ($part) => data_get($part, 'inline_data.mime_type') === $mime && base64_decode(data_get($part, 'inline_data.data', '')) === $bytes));
+        }
+        $this->assertDatabaseCount('tani_ai_messages', 4);
+    }
+
+    public function test_failed_attachment_analysis_does_not_save_a_fake_local_answer_or_file(): void
+    {
+        Storage::fake('local');
+        Http::fake(['https://generativelanguage.googleapis.com/*' => Http::response([], 503)]);
+        $this->actingAs(User::factory()->create())->post(route('konsultasi.tanya'), [
+            'lampiran' => UploadedFile::fake()->createWithContent('kebun.txt', 'Daun tanaman menguning'),
+        ])->assertSessionHasErrors('lampiran');
+        $this->assertDatabaseCount('tani_ai_messages', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_platform_guidance_uses_current_rules_and_fallback_greetings_do_not_sell_random_products(): void
+    {
+        Http::fake();
+        foreach ([['Cara buka toko?', 'foto KTP'], ['Bagaimana refund?', 'pending'], ['Cara tarik saldo penjual?', 'transfer manual'],
+            ['Bisa bayar COD?', 'tidak menyediakan COD']] as [$question, $answer]) {
+            $this->post(route('konsultasi.tanya'), ['pertanyaan' => $question])->assertRedirect();
+            $this->get(route('konsultasi'))->assertOk()->assertSee($answer);
+        }
+        Http::assertNothingSent();
+        config(['services.gemini.key' => '']);
+        \App\Models\Product::create(['name' => 'Produk Acak Uji', 'slug' => 'produk-acak-uji', 'price' => 500, 'stock' => 10, 'status' => 'tersedia']);
+        $this->post(route('konsultasi.reset'));
+        $this->post(route('konsultasi.tanya'), ['pertanyaan' => 'Halo'])->assertSessionHas('ai_notice');
+        $this->get(route('konsultasi'))->assertOk()->assertDontSee('/produk/produk-acak-uji', false);
+    }
+
     protected function setUp(): void
     {
         parent::setUp();

@@ -3,7 +3,7 @@
 <html lang="id">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
     <title>TaniAI | Konsultasi Pertanian TaniMart</title>
     <meta name="description" content="Konsultasi perawatan tanaman, hama, pupuk, dan budidaya bersama TaniAI.">
     <meta name="theme-color" content="#04442c">
@@ -21,7 +21,10 @@
             background: #effdf1;
             color: #1a3325;
             font-family: 'Plus Jakarta Sans', Arial, sans-serif;
-            overflow-x: hidden;
+            height: var(--ai-viewport-height, 100dvh);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
         }
 
         .taniai-stitch *,
@@ -33,6 +36,9 @@
         /* LAYOUT TIGA KOLOM */
 
         .ai-layout {
+            width: 100%;
+            flex: 1;
+            min-height: 0;
             max-width: 1500px;
             margin: 0 auto;
             padding: 24px;
@@ -40,7 +46,7 @@
             display: grid;
             grid-template-columns: 248px minmax(0, 1fr) 248px;
             gap: 22px;
-            align-items: start;
+            align-items: stretch;
         }
 
         .ai-panel {
@@ -56,7 +62,8 @@
             background: #e9f7ec;
             border-radius: 20px;
             padding: 17px;
-            min-height: 615px;
+            min-height: 0;
+            overflow: hidden;
 
             display: flex;
             flex-direction: column;
@@ -181,7 +188,8 @@
         }
 
         .ai-history-list {
-            max-height: 390px;
+            flex: 1;
+            min-height: 0;
             overflow-y: auto;
             scrollbar-width: thin;
         }
@@ -232,6 +240,7 @@
 
         .ai-main {
             min-width: 0;
+            min-height: 0;
             display: flex;
             flex-direction: column;
             gap: 17px;
@@ -377,8 +386,8 @@
         /* PESAN CHAT */
 
         .ai-stream {
-            min-height: 175px;
-            max-height: 55vh;
+            flex: 1;
+            min-height: 0;
             overflow-y: auto;
 
             display: flex;
@@ -386,7 +395,27 @@
             gap: 15px;
             padding: 6px 0;
             scrollbar-width: thin;
+            overscroll-behavior-y: contain;
+            overflow-wrap: anywhere;
         }
+
+        .ai-stream > * { flex-shrink: 0; }
+        .ai-header, .ai-composer, .ai-disclaimer { flex-shrink: 0; }
+        .ai-attachment { display: flex; flex-direction: column; gap: 6px; color: inherit; margin-top: 10px; overflow-wrap: anywhere; }
+        .ai-attachment img { max-width: 100%; width: 240px; max-height: 240px; object-fit: contain; border-radius: 10px; }
+        .ai-upload-control { display: flex; align-items: center; gap: 6px; position: relative; }
+        .ai-upload-label { cursor: pointer; font-size: 28px; line-height: 1; width: 40px; height: 40px; color: #235c44; background: #edf7ef; border: 0; border-radius: 50%; }
+        .ai-file-input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+        .ai-upload-control:focus-within .ai-upload-label { outline: 2px solid #235c44; outline-offset: 2px; }
+        .ai-upload-preview:not([hidden]) { display: flex; gap: 8px; align-items: center; padding-top: 8px; }
+        .ai-upload-preview img { width: 40px; height: 40px; object-fit: cover; border-radius: 6px; }
+        .ai-upload-preview span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .ai-upload-preview button { flex-shrink: 0; cursor: pointer; }
+        .ai-attachment-error { color: #b42318; font-size: 12px; }
+        .ai-composer.is-dragging { outline: 2px dashed #235c44; outline-offset: -5px; background: #edf7ef; }
+        .ai-compose-bottom { flex-wrap: wrap; gap: 6px; }
+        body.taniai-stitch > header { flex-shrink: 0; }
+        .ai-history-toggle { display: none; }
 
         .ai-bubble-user {
             align-self: flex-end;
@@ -464,9 +493,11 @@
 
         .ai-composer textarea {
             width: 100%;
-            min-height: 72px;
+            min-height: 44px;
+            max-height: 96px;
             border: 0;
-            resize: vertical;
+            resize: none;
+            overflow-y: auto;
             outline: 0;
 
             font: inherit;
@@ -538,6 +569,10 @@
 
         .ai-aside-right {
             display: grid;
+            align-content: start;
+            min-height: 0;
+            overflow-y: auto;
+            overscroll-behavior-y: contain;
             gap: 15px;
         }
 
@@ -666,23 +701,31 @@
 
         @media (max-width: 850px) {
             .ai-layout {
-                display: flex;
-                flex-direction: column;
-                padding: 14px;
-                gap: 13px;
+                position: relative;
+                grid-template-columns: minmax(0, 1fr);
+                grid-template-rows: auto minmax(0, 1fr);
+                padding: 10px;
+                gap: 8px;
             }
 
+            .ai-history-toggle { display: inline-flex; justify-self: start; align-items: center; gap: 8px; }
             .ai-side {
-                min-height: auto;
-                width: 100%;
+                display: none;
+                position: absolute;
+                z-index: 20;
+                top: 52px;
+                bottom: 10px;
+                left: 10px;
+                width: min(320px, calc(100% - 20px));
+                border: 1px solid #cce2d2;
+                box-shadow: 0 10px 30px #03422b20;
             }
 
-            .ai-history-list {
-                max-height: 185px;
-            }
+            .ai-side.is-open { display: flex; }
 
             .ai-main {
                 width: 100%;
+                gap: 8px;
             }
 
             .ai-intro {
@@ -701,6 +744,7 @@
         @media (max-width: 540px) {
             .ai-header {
                 padding: 13px;
+                flex-wrap: wrap;
             }
 
             .ai-ident strong {
@@ -732,6 +776,13 @@
                 text-align: center;
             }
         }
+
+        @media (max-height: 520px) {
+            .ai-header, .ai-disclaimer { display: none; }
+            .ai-layout { padding-top: 6px; padding-bottom: 6px; gap: 6px; }
+            .ai-composer { padding: 10px; }
+            .ai-side { overflow-y: auto; }
+        }
     </style>
 </head>
 
@@ -740,9 +791,10 @@
 @include('partials.navbar')
 
 <div class="ai-layout">
+    <button class="ai-light-button ai-history-toggle" type="button" aria-expanded="false" aria-controls="aiHistory" id="aiHistoryToggle"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Riwayat konsultasi</button>
 
     <!-- SIDEBAR KIRI: RIWAYAT DARI DATABASE -->
-    <aside class="ai-side" aria-label="Riwayat konsultasi">
+    <aside class="ai-side" id="aiHistory" aria-label="Riwayat konsultasi">
 
         <div class="ai-brand">
             <span class="ai-logo">
@@ -952,6 +1004,7 @@
         </div>
 
 
+        <div class="ai-stream" id="chatMessages" role="log" aria-label="Isi percakapan" aria-live="polite" tabindex="0">
         <!-- SAMBUTAN SAAT BELUM ADA PESAN -->
         @if(empty($riwayat))
 
@@ -1046,13 +1099,7 @@
 
 
         <!-- PESAN PENGGUNA DAN JAWABAN AI -->
-        <div
-            class="ai-stream"
-            id="chatMessages"
-            role="log"
-            aria-label="Isi percakapan"
-            aria-live="polite"
-        >
+
 
             @foreach($riwayat as $pesan)
 
@@ -1060,6 +1107,14 @@
 
                     <article class="ai-bubble-user">
                         {{ $pesan['content'] }}
+                        @if(!empty($pesan['attachment']['url']))
+                            <a class="ai-attachment" href="{{ $pesan['attachment']['url'] }}" target="_blank" rel="noopener">
+                                @if(str_starts_with($pesan['attachment']['mime'], 'image/'))
+                                    <img src="{{ $pesan['attachment']['url'] }}" alt="Foto yang dilampirkan" loading="lazy">
+                                @endif
+                                <span>{{ $pesan['attachment']['name'] }}</span>
+                            </a>
+                        @endif
                     </article>
 
                 @else
@@ -1110,6 +1165,7 @@
         <form
             action="{{ route('konsultasi.tanya') }}"
             method="POST"
+            enctype="multipart/form-data"
             id="chatForm"
             class="ai-panel ai-composer"
         >
@@ -1133,6 +1189,9 @@
                     {{ session('ai_error') }}
                 </div>
             @endif
+            @if(session('ai_notice'))
+                <small role="status">{{ session('ai_notice') }}</small>
+            @endif
 
             @if(session('success'))
                 <div style="padding:8px;color:#206c41;font-size:11px">
@@ -1153,15 +1212,21 @@
                 rows="2"
                 minlength="2"
                 maxlength="1000"
-                required
                 placeholder="Tanyakan sesuatu tentang pertanian..."
             >{{ old('pertanyaan') }}</textarea>
 
             <div class="ai-compose-bottom">
 
-                <small>
-                    Enter untuk kirim · Shift+Enter baris baru
-                </small>
+                @auth
+                    <div class="ai-upload-control">
+                        <button type="button" id="addAttachment" class="ai-upload-label" aria-label="Tambah foto atau file" title="JPG, PNG, WebP, PDF, TXT · Maks. 5 MB">+</button>
+                        <input type="file" name="lampiran" id="lampiran" accept=".jpg,.jpeg,.png,.webp,.pdf,.txt" class="ai-file-input" tabindex="-1" aria-label="Pilih lampiran">
+                    </div>
+                @else
+                    <a href="{{ route('login') }}">Masuk untuk melampirkan file</a>
+                @endauth
+
+
 
                 <button
                     class="ai-send"
@@ -1173,6 +1238,13 @@
                 </button>
 
             </div>
+
+            <div id="attachmentPreview" class="ai-upload-preview" hidden>
+                <img id="attachmentImage" alt="Pratinjau foto" hidden>
+                <span id="attachmentName"></span>
+                <button type="button" id="removeAttachment" aria-label="Hapus lampiran">Hapus</button>
+            </div>
+            <small id="attachmentError" class="ai-attachment-error" role="alert" hidden></small>
 
             <small
                 id="chatStatus"
@@ -1283,17 +1355,7 @@
 </div>
 
 
-<!-- FOOTER -->
-<footer class="ai-footer">
-    <span>
-        © {{ now()->year }} TaniMart Indonesia
-    </span>
 
-    <span>
-        Konsultasi untuk membantu perawatan
-        tanaman dengan lebih mudah.
-    </span>
-</footer>
 
 
 <!-- JAVASCRIPT CHAT -->
@@ -1305,13 +1367,155 @@ document.addEventListener('DOMContentLoaded', function () {
     const button = document.getElementById('sendButton');
     const status = document.getElementById('chatStatus');
     const messages = document.getElementById('chatMessages');
+    const attachment = document.getElementById('lampiran');
+    const preview = document.getElementById('attachmentPreview');
+    const previewImage = document.getElementById('attachmentImage');
+    let previewUrl = null;
+    const attachmentError = document.getElementById('attachmentError');
+    function showAttachmentError(message) {
+        attachmentError.textContent = message;
+        attachmentError.hidden = !message;
+    }
+    function clearAttachment() {
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        previewUrl = null;
+        if (attachment) { attachment.value = ''; attachment.setCustomValidity(''); }
+        preview.hidden = true;
+        previewImage.hidden = true;
+        previewImage.removeAttribute('src');
+        showAttachmentError('');
+    }
+    document.getElementById('removeAttachment').addEventListener('click', clearAttachment);
+    document.getElementById('addAttachment')?.addEventListener('click', () => attachment.click());
+    attachment?.addEventListener('change', function () {
+        textarea.setCustomValidity('');
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        previewUrl = null;
+        preview.hidden = true;
+        previewImage.hidden = true;
+        previewImage.removeAttribute('src');
+        attachment.setCustomValidity('');
+        showAttachmentError('');
+        const file = attachment.files[0];
+        if (!file) return;
+        if (file.size > 5 * 1024 * 1024 || !/\.(jpe?g|png|webp|pdf|txt)$/i.test(file.name)) {
+            attachment.setCustomValidity('Pilih JPG, PNG, WebP, PDF, atau TXT maksimal 5 MB.');
+            showAttachmentError(attachment.validationMessage);
+            return;
+        }
+        preview.hidden = false;
+        document.getElementById('attachmentName').textContent = file.name;
+        if (['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+            previewUrl = URL.createObjectURL(file);
+            previewImage.src = previewUrl;
+            previewImage.hidden = false;
+        }
+    });
+    function acceptTransferredFiles(files) {
+        if (!attachment) {
+            showAttachmentError('Masuk ke akun untuk mengirim lampiran.');
+            return;
+        }
+        if (files.length !== 1) {
+            showAttachmentError('Pilih satu file per pesan.');
+            return;
+        }
+        const file = files[0];
+        if (file.size > 5 * 1024 * 1024 || !/\.(jpe?g|png|webp|pdf|txt)$/i.test(file.name)) {
+            showAttachmentError('Pilih JPG, PNG, WebP, PDF, atau TXT maksimal 5 MB.');
+            return;
+        }
+        const transfer = new DataTransfer();
+        transfer.items.add(file);
+        attachment.files = transfer.files;
+        attachment.dispatchEvent(new Event('change'));
+        textarea.focus({ preventScroll: true });
+    }
+    form.addEventListener('paste', function (event) {
+        const files = Array.from(event.clipboardData?.files || []);
+        if (!files.length) return;
+        event.preventDefault();
+        acceptTransferredFiles(files);
+    });
+    let dragDepth = 0;
+    function isFileDrag(event) {
+        return Array.from(event.dataTransfer?.types || []).includes('Files');
+    }
+    form.addEventListener('dragenter', function (event) {
+        if (!isFileDrag(event)) return;
+        event.preventDefault();
+        dragDepth++;
+        form.classList.add('is-dragging');
+    });
+    form.addEventListener('dragover', function (event) {
+        if (!isFileDrag(event)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+    });
+    form.addEventListener('dragleave', function (event) {
+        if (!isFileDrag(event)) return;
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (!dragDepth) form.classList.remove('is-dragging');
+    });
+    form.addEventListener('drop', function (event) {
+        if (!isFileDrag(event)) return;
+        event.preventDefault();
+        dragDepth = 0;
+        form.classList.remove('is-dragging');
+        acceptTransferredFiles(Array.from(event.dataTransfer.files));
+    });
+    ['dragover', 'drop'].forEach(type => document.addEventListener(type, function (event) {
+        if (isFileDrag(event)) event.preventDefault();
+        if (type === 'drop') { dragDepth = 0; form.classList.remove('is-dragging'); }
+    }));
+    const historyToggle = document.getElementById('aiHistoryToggle');
+    const historyPanel = document.getElementById('aiHistory');
+    const compactLayout = window.matchMedia('(max-width: 850px)');
+
+    function closeHistory() {
+        historyPanel.classList.remove('is-open');
+        historyToggle.setAttribute('aria-expanded', 'false');
+    }
+
+    historyToggle.addEventListener('click', function () {
+        const open = historyPanel.classList.toggle('is-open');
+        historyToggle.setAttribute('aria-expanded', String(open));
+    });
+    document.addEventListener('click', function (event) {
+        if (compactLayout.matches && !historyPanel.contains(event.target) && !historyToggle.contains(event.target)) {
+            closeHistory();
+        }
+    });
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' && historyPanel.classList.contains('is-open')) {
+            closeHistory();
+            historyToggle.focus();
+        }
+    });
+    compactLayout.addEventListener('change', closeHistory);
+
+    function resizeWorkspace() {
+        const height = window.visualViewport?.height ?? window.innerHeight;
+        document.body.style.setProperty('--ai-viewport-height', height + 'px');
+    }
+    resizeWorkspace();
+    window.visualViewport?.addEventListener('resize', resizeWorkspace);
+    window.addEventListener('resize', resizeWorkspace);
+
+    function resizeComposer() {
+        textarea.style.height = 'auto';
+        textarea.style.height = Math.min(96, textarea.scrollHeight) + 'px';
+    }
+    textarea.addEventListener('input', resizeComposer);
+    textarea.addEventListener('input', () => textarea.setCustomValidity(''));
+    resizeComposer();
 
     let sending = false;
 
     // Tampilkan pesan terbaru saat membuka riwayat
     function scrollToLatest() {
         if (messages) {
-            messages.scrollTop = messages.scrollHeight;
+            messages.scrollTop = messages.querySelector('.ai-bubble-user, .ai-bubble-bot') ? messages.scrollHeight : 0;
         }
     }
 
@@ -1321,7 +1525,8 @@ document.addEventListener('DOMContentLoaded', function () {
     document.querySelectorAll('[data-prompt]').forEach(function (item) {
         item.addEventListener('click', function () {
             textarea.value = item.getAttribute('data-prompt') || '';
-            textarea.focus();
+            resizeComposer();
+            textarea.focus({ preventScroll: true });
         });
     });
 
@@ -1376,8 +1581,10 @@ document.addEventListener('DOMContentLoaded', function () {
             return;
         }
 
-        if (!textarea.value.trim()) {
+        if (!textarea.value.trim() && !attachment?.files.length) {
             event.preventDefault();
+            textarea.setCustomValidity('Tulis pertanyaan atau pilih lampiran.');
+            textarea.reportValidity();
             return;
         }
 

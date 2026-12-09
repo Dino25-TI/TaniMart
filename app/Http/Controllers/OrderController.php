@@ -6,7 +6,6 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 class OrderController extends Controller
 {
@@ -92,6 +91,10 @@ class OrderController extends Controller
 
             abort_unless($isSeller, 403);
 
+            if ($locked->paid_at === null) {
+                return ['error', 'Pembayaran harus terverifikasi sebelum pesanan diproses.'];
+            }
+
             if ($locked->status !== 'dikemas' || $locked->shipped_at !== null) {
                 return ['error', 'Pesanan tidak dapat mulai diproses pada tahap ini.'];
             }
@@ -114,6 +117,10 @@ class OrderController extends Controller
 
             if ($locked->status !== 'dikirim') {
                 return ['error', 'Pesanan hanya dapat dikonfirmasi setelah dikirim.'];
+            }
+
+            if ($locked->refund_status || $locked->complaint()->whereIn('status', \App\Models\OrderComplaint::OPEN)->exists()) {
+                return ['error', 'Komplain masih ditangani. Pesanan belum dapat diselesaikan.'];
             }
 
             $locked->update([
@@ -202,7 +209,7 @@ class OrderController extends Controller
     {
         $validated = $request->validate([
             'shipping_courier' => 'required|string|max:50',
-            'tracking_number' => 'nullable|string|max:50',
+            'tracking_number' => ['required', 'string', 'max:50', 'regex:/^[A-Za-z0-9][A-Za-z0-9 -]*$/'],
         ]);
 
         $result = DB::transaction(function () use ($order, $validated) {
@@ -214,6 +221,10 @@ class OrderController extends Controller
 
             abort_unless($isSeller, 403);
 
+            if ($locked->paid_at === null) {
+                return ['error', 'Pembayaran harus terverifikasi sebelum pesanan dikirim.'];
+            }
+
             if ($locked->status !== 'diproses' || $locked->shipped_at !== null) {
                 return ['error', 'Klik Mulai Proses Pesanan terlebih dahulu.'];
             }
@@ -223,8 +234,7 @@ class OrderController extends Controller
                 return ['error', 'Pengiriman ditahan karena ada permintaan pembatalan.'];
             }
 
-            $trackingNumber = $validated['tracking_number']
-                ?? ('TMX-' . strtoupper(Str::random(10)));
+            $trackingNumber = $validated['tracking_number'];
 
             $locked->update([
                 'status' => 'dikirim',

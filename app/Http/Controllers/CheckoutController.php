@@ -157,7 +157,6 @@ class CheckoutController extends Controller
                 'required',
                 Rule::in([
                     'Transfer Bank',
-                    'COD (Bayar di Tempat)',
                     'QRIS / E-Wallet',
                 ]),
             ],
@@ -251,7 +250,6 @@ class CheckoutController extends Controller
                 ]);
             }
 
-            $isCod = $data['metode_bayar'] === 'COD (Bayar di Tempat)';
 
             // Pecah pesanan per penjual (toko) agar status pengiriman & pembatalan tidak saling bertabrakan.
             $itemsBySeller = $items->groupBy(function ($cart) use ($products) {
@@ -271,7 +269,7 @@ class CheckoutController extends Controller
                 $orderNumber = 'TM-' . strtoupper(Str::random(12));
                 $createdOrderNumbers[] = $orderNumber;
 
-                // COD dikemas, Transfer/QRIS menunggu pembayaran.
+                // Pembayaran digital diverifikasi melalui Midtrans.
                 $order = Order::create([
                     'user_id' => $userId,
                     'order_number' => $orderNumber,
@@ -281,9 +279,10 @@ class CheckoutController extends Controller
                     'total' => $storeTotal,
                     'payment_method' => $data['metode_bayar'],
                     'shipping_courier' => 'Kurir TaniExpress',
-                    'status' => $isCod ? 'dikemas' : 'belum_bayar',
+                    'status' => 'belum_bayar',
                     'paid_at' => null,
                     'inventory_deducted' => true,
+                    'payment_due_at' => now()->addMinutes(config('marketplace.payment_minutes', 30)),
                 ]);
 
                 foreach ($sellerItems as $cart) {

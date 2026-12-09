@@ -64,8 +64,11 @@ class AdminController extends Controller
             return back()->with('error', 'Anda tidak dapat mengubah peran akun Anda sendiri.');
         }
 
-        $role = DB::transaction(function () use ($user): string {
+        $role = DB::transaction(function () use ($user): ?string {
             $locked = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            if ($locked->isAdmin() && \App\Models\SellerWithdrawal::where('claimed_by', $locked->id)->where('status', 'processing')->exists()) {
+                return null;
+            }
             $role = 'admin';
             if ($locked->isAdmin()) {
                 $role = $locked->sellerVerifications()->where('status', 'approved')->exists() ? 'seller' : 'user';
@@ -74,6 +77,10 @@ class AdminController extends Controller
 
             return $role;
         }, 3);
+
+        if ($role === null) {
+            return back()->with('error', 'Admin masih menangani pencairan. Selesaikan atau alihkan pengajuan terlebih dahulu.');
+        }
 
         return back()->with('success', "Peran untuk {$user->name} berhasil diubah menjadi {$role}.");
     }
@@ -90,8 +97,13 @@ class AdminController extends Controller
         $deleted = DB::transaction(function () use ($user): bool {
             $locked = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
 
+            if (\App\Models\SellerWithdrawal::where('claimed_by', $locked->id)->where('status', 'processing')->exists()) {
+                return false;
+            }
+
             if ($locked->products()->exists() || $locked->orders()->exists() || $locked->sellerOrderItems()->exists()
-                || $locked->sellerVerifications()->exists()) {
+                || $locked->sellerVerifications()->exists()
+                || \App\Models\SellerWithdrawal::where('seller_id', $locked->id)->exists()) {
                 return false;
             }
 
@@ -99,7 +111,7 @@ class AdminController extends Controller
         }, 3);
 
         if (!$deleted) {
-            return back()->with('error', 'Akun masih terhubung ke produk, riwayat pesanan, atau pengajuan verifikasi.');
+            return back()->with('error', 'Akun masih terhubung ke produk, riwayat pesanan, verifikasi, atau pencairan aktif.');
         }
 
         return back()->with('success', "Pengguna {$user->name} berhasil dihapus dari sistem.");

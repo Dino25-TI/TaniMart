@@ -18,16 +18,25 @@
                 <small>Admin</small>
             </a>
             <nav class="admin-nav" aria-label="Navigasi admin">
+                <a href="{{ route('admin.follow-up.index') }}" @if(request()->routeIs('admin.follow-up.*')) aria-current="page" @endif>Tindak lanjut @include('admin.task-badge', ['task' => 'follow-up'])</a>
+                <a href="{{ route('admin.complaints.index') }}" @if(request()->routeIs('admin.complaints.*')) aria-current="page" @endif>Komplain @include('admin.task-badge', ['task' => 'complaints'])</a>
+                <a href="{{ route('notices.index') }}">Notifikasi @include('admin.task-badge', ['task' => 'notices'])</a>
+                <a href="{{ route('admin.activity.index') }}">Aktivitas</a>
+                <a href="{{ route('admin.transfer-records.index') }}">Catatan transfer</a>
+                <a href="{{ route('admin.withdrawals.index') }}" @if(request()->routeIs('admin.withdrawals.*')) aria-current="page" @endif>Pencairan @include('admin.task-badge', ['task' => 'withdrawals'])</a>
                 <a href="{{ route('admin.dashboard') }}#ringkasan" @if(request()->routeIs('admin.dashboard')) aria-current="location" @endif>
                     <i class="fa-solid fa-house" aria-hidden="true"></i> Ringkasan
                 </a>
                 <a href="{{ route('admin.dashboard') }}#pengguna"><i class="fa-solid fa-users" aria-hidden="true"></i> Pengguna</a>
                 <a href="{{ route('admin.dashboard') }}#produk"><i class="fa-solid fa-boxes-stacked" aria-hidden="true"></i> Produk</a>
                 <a href="{{ route('admin.orders.index') }}" @if(request()->routeIs('admin.orders.*')) aria-current="page" @endif>
-                    <i class="fa-solid fa-bag-shopping" aria-hidden="true"></i> Pesanan
+                    <i class="fa-solid fa-bag-shopping" aria-hidden="true"></i> Pesanan @include('admin.task-badge', ['task' => 'orders'])
+                </a>
+                <a href="{{ route('admin.refunds.index') }}" @if(request()->routeIs('admin.refunds.*')) aria-current="page" @endif>
+                    <i class="fa-solid fa-money-bill-transfer" aria-hidden="true"></i> Refund @include('admin.task-badge', ['task' => 'refunds'])
                 </a>
                 <a href="{{ route('admin.sellers.index') }}" @if(request()->routeIs('admin.sellers.*')) aria-current="page" @endif>
-                    <i class="fa-solid fa-id-card" aria-hidden="true"></i> Verifikasi
+                    <i class="fa-solid fa-id-card" aria-hidden="true"></i> Verifikasi @include('admin.task-badge', ['task' => 'verifications'])
                 </a>
             </nav>
             <div class="admin-header-actions">

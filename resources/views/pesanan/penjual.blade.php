@@ -455,9 +455,7 @@
                     $cancelRows->contains('status', 'approved') &&
                     $cancelPending;
 
-                $paymentReady =
-                    $order->payment_method === 'COD (Bayar di Tempat)' ||
-                    $order->paid_at !== null;
+                $paymentReady = $order->paid_at !== null;
 
                 // Penjual belum mulai mengerjakan pesanan.
                 $canStart =
@@ -475,6 +473,12 @@
             @endphp
 
             <div class="seller-card">
+                @if(in_array($order->status, ['dikemas', 'diproses'], true) && $order->paid_at)
+                    <p>Batas pemrosesan {{ $order->paid_at->copy()->addHours(config('marketplace.seller_processing_hours'))->format('d/m/Y H:i') }}.</p>
+                @endif
+                @if($order->status === 'dikirim' || $order->complaint()->exists())
+                    <p><a href="{{ route('orders.resolution', $order) }}">Pengiriman, komplain dan retur</a></p>
+                @endif
 
                 {{-- HEADER KARTU --}}
                 <div class="seller-card-top">
@@ -1022,15 +1026,16 @@
                         class="ship-form-label"
                         for="trackingNumber"
                     >
-                        Nomor Resi / Bukti Pengiriman (Opsional):
+                        Nomor Resi Pengiriman:
                     </label>
 
                     <input
                         id="trackingNumber"
                         type="text"
                         name="tracking_number"
+                        required
                         class="ship-form-field"
-                        placeholder="Kosongkan untuk nomor otomatis"
+                        placeholder="Masukkan nomor resi dari kurir"
                     >
                 </div>
 

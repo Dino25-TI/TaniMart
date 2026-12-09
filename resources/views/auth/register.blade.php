@@ -261,7 +261,7 @@
 
     <div class="auth-container">
         <div class="auth-card">
-            
+
             <div class="auth-header">
                 <a href="/" class="auth-logo">🌱 TaniMart</a>
                 <h1 class="auth-title">Daftar Akun Baru</h1>
@@ -372,11 +372,13 @@
                     </div>
                 </div>
 
-                <button type="submit" class="btn-submit">
+                @include('auth.refund-fields', ['refundUser' => null])
+<button type="submit" class="btn-submit">
                     <span>Daftar Akun Sekarang</span>
                     <i class="fa-solid fa-arrow-right"></i>
                 </button>
-            </form>
+
+</form>
 
             <div class="auth-footer">
                 Sudah punya akun? <a href="{{ route('login') }}">Masuk di sini</a>

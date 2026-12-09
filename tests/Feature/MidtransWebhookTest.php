@@ -31,13 +31,9 @@ class MidtransWebhookTest extends TestCase
             'midtrans.is_production' => false,
         ]);
 
-        DB::statement('CREATE TABLE orders (id INTEGER PRIMARY KEY, order_number TEXT, total DECIMAL,
-            status TEXT, payment_method TEXT, paid_at TEXT, inventory_deducted INTEGER,
-            updated_at TEXT, cancellation_reason TEXT, refund_status TEXT, user_id INTEGER)');
-        DB::statement('CREATE TABLE midtrans_payments (order_id INTEGER PRIMARY KEY, transaction_status TEXT,
-            gateway_transaction_id TEXT, paid_at TEXT, updated_at TEXT)');
-        DB::statement('CREATE TABLE products (id INTEGER PRIMARY KEY, stock INTEGER, updated_at TEXT)');
-        DB::statement('CREATE TABLE order_items (id INTEGER PRIMARY KEY, order_id INTEGER, product_id INTEGER, quantity INTEGER)');
+        $this->artisan('migrate', ['--database' => 'sqlite', '--force' => true])->assertExitCode(0);
+        User::factory()->create(['id' => 1]);
+        User::factory()->create(['id' => 2, 'role' => 'seller']);
 
         DB::table('orders')->insert([
             'id' => 1,
@@ -47,10 +43,11 @@ class MidtransWebhookTest extends TestCase
             'payment_method' => 'Transfer Bank',
             'inventory_deducted' => 1,
             'user_id' => 1,
+            'customer_name' => 'Pembeli Tes', 'customer_phone' => '08000000', 'customer_address' => 'Alamat Tes',
         ]);
-        DB::table('midtrans_payments')->insert(['order_id' => 1, 'transaction_status' => 'pending']);
-        DB::table('products')->insert(['id' => 1, 'stock' => 19]);
-        DB::table('order_items')->insert(['order_id' => 1, 'product_id' => 1, 'quantity' => 1]);
+        DB::table('midtrans_payments')->insert(['order_id' => 1, 'order_number' => 'TM-TEST', 'gross_amount' => 500, 'transaction_status' => 'pending']);
+        DB::table('products')->insert(['id' => 1, 'user_id' => 2, 'name' => 'Benih Tes', 'slug' => 'benih-tes', 'price' => 500, 'stock' => 19]);
+        DB::table('order_items')->insert(['order_id' => 1, 'product_id' => 1, 'seller_id' => 2, 'product_name' => 'Benih Tes', 'quantity' => 1, 'price' => 500, 'subtotal' => 500]);
     }
 
     public function test_settlement_webhook_preserves_stock_and_payment_time_on_replay(): void

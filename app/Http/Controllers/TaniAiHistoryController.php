@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\TaniAiConversation;
+use App\Models\TaniAiMessage;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Pengelolaan riwayat konsultasi TaniAI.
@@ -69,10 +71,15 @@ class TaniAiHistoryController extends Controller
                 $riwayat = $percakapanAktif
                     ->messages()
                     ->orderBy('id')
-                    ->get(['role', 'content'])
+                    ->get(['id', 'role', 'content', 'attachment'])
                     ->map(fn ($pesan) => [
                         'role' => $pesan->role,
                         'content' => $pesan->content,
+                        'attachment' => $pesan->attachment ? [
+                            'name' => $pesan->attachment['name'],
+                            'mime' => $pesan->attachment['mime'],
+                            'url' => route('konsultasi.lampiran', $pesan->id),
+                        ] : null,
                     ])
                     ->all();
             } else {
@@ -168,6 +175,7 @@ class TaniAiHistoryController extends Controller
         }
 
         // Simpan kedua pesan secara konsisten.
+        try {
         $id = DB::transaction(function () use (
             $percakapan,
             $duaPesan
@@ -187,6 +195,7 @@ class TaniAiHistoryController extends Controller
                 $percakapan->messages()->create([
                     'role' => $pesan['role'],
                     'content' => $pesan['content'],
+                    'attachment' => $pesan['attachment'] ?? null,
                 ]);
             }
 
@@ -194,6 +203,13 @@ class TaniAiHistoryController extends Controller
 
             return $percakapan->id;
         });
+        } catch (\Throwable $exception) {
+            if ($path = data_get($duaPesan, '0.attachment.path')) {
+                Storage::disk('local')->delete($path);
+            }
+            session()->forget('taniai_riwayat');
+            throw $exception;
+        }
 
         // Pilih percakapan terbaru setelah mengirim pesan.
         session()->put(
@@ -226,6 +242,20 @@ class TaniAiHistoryController extends Controller
     /**
      * Hapus percakapan terpilih.
      */
+    public function attachment(int $message)
+    {
+        $item = TaniAiMessage::whereHas('conversation', fn ($query) => $query->where('user_id', auth()->id()))
+            ->findOrFail($message);
+        $file = $item->attachment;
+        abort_unless($file && Storage::disk('local')->exists($file['path']), 404);
+        return Storage::disk('local')->response($file['path'], $file['name'], [
+            'Content-Type' => $file['mime'],
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
+        ], str_starts_with($file['mime'], 'image/') ? 'inline' : 'attachment');
+    }
+
     public function destroyConversation(int $conversation)
     {
         abort_unless(auth()->check(), 403);
@@ -235,7 +265,9 @@ class TaniAiHistoryController extends Controller
             ->whereKey($conversation)
             ->firstOrFail();
 
+        $paths = $item->messages()->get()->pluck('attachment.path')->filter()->all();
         $item->delete();
+        Storage::disk('local')->delete($paths);
 
         if (
             (int) session('taniai_active_conversation_id')

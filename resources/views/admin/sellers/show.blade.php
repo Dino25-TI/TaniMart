@@ -38,7 +38,7 @@
         </section>
     </div>
 
-    @if($verification->status === 'pending' && $verification->user->isUser())
+    @if($verification->status === 'pending' && !$verification->user->isAdmin())
         <form class="panel order-details verification-form" action="{{ route('admin.sellers.review', $verification) }}" method="POST">
             @csrf
             <h2>Keputusan</h2>

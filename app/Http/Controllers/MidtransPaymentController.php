@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Order;
 use App\Models\Product;
+use App\Services\MidtransRefundProcessor;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -91,7 +92,7 @@ if (
         if (!$this->isDigital($order)) {
             return back()->with(
                 'error',
-                'Pesanan COD tidak menggunakan Midtrans.'
+                'Metode pembayaran pesanan ini tidak didukung Midtrans.'
             );
         }
 
@@ -183,6 +184,10 @@ public function prepare(Order $order)
             }
 
             // Periksa pembayaran setelah order dikunci.
+            if ($locked->paymentDeadline()->lte(now())) {
+                return redirect()->route('pesanan.saya')->with('error', 'Batas pembayaran sudah lewat. Pesanan sedang diperiksa untuk pembatalan.');
+            }
+
             $existing = $this->paymentRecord($locked);
 
             if ($existing && $existing->snap_token) {
@@ -225,7 +230,7 @@ $token = Snap::getSnapToken([
     // Pembayaran otomatis kedaluwarsa
     // 30 menit setelah metode pembayaran dikonfirmasi.
     'expiry' => [
-        'duration' => 30,
+        'duration' => max(1, (int) ceil(now()->diffInSeconds($locked->paymentDeadline(), false) / 60)),
         'unit' => 'minutes',
     ],
 
@@ -244,6 +249,7 @@ $token = Snap::getSnapToken([
                     [
                         'order_number' => $locked->order_number,
                         'gross_amount' => (int) $locked->total,
+                        'is_production' => filter_var(config('midtrans.is_production'), FILTER_VALIDATE_BOOLEAN),
                         'snap_token' => $token,
                         'transaction_status' => 'pending',
                         'updated_at' => now(),
@@ -368,6 +374,15 @@ public function synchronizeFromConsole(Order $order): string
                 return $payment->transaction_status;
             }
 
+            if ($payment->transaction_status === 'refund' && $isPaid) {
+                return 'refund';
+            }
+
+            if ($status === 'refund' && $payment->gateway_transaction_id
+                && $payment->gateway_transaction_id !== ($data['transaction_id'] ?? null)) {
+                throw new \RuntimeException('ID transaksi refund Midtrans tidak cocok.');
+            }
+
             DB::table('midtrans_payments')
                 ->where('order_id', $locked->id)
                 ->update([
@@ -468,6 +483,10 @@ public function synchronizeFromConsole(Order $order): string
 
                 ]);
             }
+            if ($status === 'refund') {
+                app(MidtransRefundProcessor::class)->confirmFromGateway($locked, $data);
+            }
+
             return $status;
         }, 3);
     }
@@ -483,7 +502,7 @@ public function synchronizeFromConsole(Order $order): string
         if (!$this->isDigital($order)) {
             return back()->with(
                 'error',
-                'Pesanan COD tidak menggunakan Midtrans.'
+                'Metode pembayaran pesanan ini tidak didukung Midtrans.'
             );
         }
 

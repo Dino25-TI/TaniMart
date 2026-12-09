@@ -38,7 +38,9 @@ button, summary { font: inherit; cursor: pointer; }
 .admin-brand { display: inline-flex; flex-shrink: 0; align-items: center; gap: .55rem; color: var(--nav-ink); text-decoration: none; font-size: 1.5rem; font-weight: 800; letter-spacing: -.045em; white-space: nowrap; }
 .admin-brand-accent { color: var(--accent); }
 .admin-brand small { padding: .15rem .45rem; border-radius: 1rem; background: var(--accent-soft); color: var(--accent); font-size: .7rem; letter-spacing: 0; }
-.admin-nav { display: flex; align-items: center; gap: .2rem; }
+.admin-nav { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem; min-width: 0; }
+.admin-task-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 1.35rem; height: 1.35rem; padding: 0 .3rem; border-radius: 999px; background: #c2410c; color: #fff; font-size: .7rem; line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; }
+.admin-header-inner { flex-wrap: wrap; }
 .admin-nav a { display: inline-flex; align-items: center; gap: .45rem; min-height: 2.75rem; padding: .45rem .75rem; border-radius: .75rem; color: #345648; text-decoration: none; font-weight: 700; white-space: nowrap; }
 .admin-nav i { width: 1em; text-align: center; color: #71878b; font-size: .87em; }
 .admin-nav a:hover, .admin-nav a:focus-visible, .admin-nav a[aria-current] { color: var(--nav-ink); background: var(--nav-active); }
@@ -130,7 +132,7 @@ td small { display: block; margin-top: .12rem; }
 
 @media (max-width: 900px) {
     .admin-header-inner { width: calc(100% - 2rem); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem .65rem; padding: .55rem 0; }
-    .admin-nav { grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .admin-nav { grid-column: 1 / -1; grid-row: 2; display: flex; flex-wrap: wrap; }
     .admin-nav a { justify-content: center; gap: .3rem; padding-inline: .2rem; font-size: clamp(.69rem, 2.6vw, .9rem); }
     .admin-header-actions { grid-column: 2; grid-row: 1; }
     .admin-account summary { max-width: min(27vw, 13rem); }
@@ -140,7 +142,7 @@ td small { display: block; margin-top: .12rem; }
     .admin-header-inner { width: calc(100% - 1rem); }
     .admin-brand { font-size: 1.13rem; gap: .3rem; }
     .admin-brand img { width: 25px; height: 25px; }
-    .admin-nav a { flex-direction: column; gap: .15rem; }
+    .admin-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .admin-marketplace { width: 2.75rem; padding: 0; }
     .admin-marketplace span, .admin-account-name { display: none; }
     .admin-account summary { max-width: none; }

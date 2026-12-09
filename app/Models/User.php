@@ -112,6 +112,10 @@ class User extends Authenticatable
     protected $hidden = [
         'password',
         'remember_token',
+        'buyer_address',
+        'refund_bank',
+        'refund_account_holder',
+        'refund_account_number',
     ];
 
     /**
@@ -120,7 +124,16 @@ class User extends Authenticatable
      * @var array<string, string>
      */
     protected $casts = [
+        'buyer_address' => 'encrypted',
+        'refund_bank' => 'encrypted',
+        'refund_account_holder' => 'encrypted',
+        'refund_account_number' => 'encrypted',
         'email_verified_at' => 'datetime',
         'password' => 'hashed',
     ];
+
+    public function hasRefundAccount(): bool
+    {
+        return filled($this->refund_bank) && filled($this->refund_account_holder) && filled($this->refund_account_number);
+    }
 }

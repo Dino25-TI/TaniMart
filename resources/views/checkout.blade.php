@@ -134,14 +134,6 @@
                     </label>
 
                     <label class="payment-option-card">
-                        <input type="radio" name="metode_bayar" value="COD (Bayar di Tempat)">
-                        <div class="payment-box">
-                            <i class="fa-solid fa-hand-holding-dollar"></i>
-                            <span>COD (Bayar di Tempat)</span>
-                        </div>
-                    </label>
-
-                    <label class="payment-option-card">
                         <input type="radio" name="metode_bayar" value="QRIS / E-Wallet">
                         <div class="payment-box">
                             <i class="fa-solid fa-qrcode"></i>

@@ -130,7 +130,7 @@ class CartCheckoutTest extends TestCase
 
     public function test_seller_processes_and_ships_only_their_own_order(): void
     {
-        $order = $this->checkoutCod();
+        $order = $this->checkoutPaidOrder();
         $shipping = ['shipping_courier' => 'Kurir Tes', 'tracking_number' => 'RESI-TES'];
 
         $this->actingAs($this->buyer)->get(route('pesanan.penjual'))->assertOk()->assertDontSee($order->order_number);
@@ -154,14 +154,14 @@ class CartCheckoutTest extends TestCase
 
     public function test_seller_approval_blocks_shipping_and_restores_stock_once(): void
     {
-        $order = $this->checkoutCod();
+        $order = $this->checkoutPaidOrder();
         $review = route('pesanan.cancel.review', $order);
         $this->actingAs($this->seller)->post(route('orders.start-processing', $order))->assertSessionHas('success');
         $this->actingAs($this->buyer)->post(route('pesanan.cancel', $order), ['reason' => 'Pesanan tes'])
             ->assertSessionHas('success');
         $this->post($review, ['decision' => 'approve'])->assertForbidden();
 
-        $this->actingAs($this->seller)->post(route('pesanan.ship', $order), ['shipping_courier' => 'Kurir Tes'])
+        $this->actingAs($this->seller)->post(route('pesanan.ship', $order), ['shipping_courier' => 'Kurir Tes', 'tracking_number' => 'RESI-TES'])
             ->assertSessionHas('error', 'Pengiriman ditahan karena ada permintaan pembatalan.');
         $this->assertDatabaseHas('products', ['id' => $this->product->id, 'stock' => 1]);
         $this->post($review, ['decision' => 'approve'])->assertSessionHas('success');
@@ -174,7 +174,7 @@ class CartCheckoutTest extends TestCase
 
     public function test_legacy_order_can_ship_after_a_seller_rejects_cancellation(): void
     {
-        $order = $this->checkoutCod();
+        $order = $this->checkoutPaidOrder();
         $this->actingAs($this->seller)->post(route('orders.start-processing', $order))->assertSessionHas('success');
 
         // Historical orders can contain approvals for several sellers.
@@ -183,14 +183,14 @@ class CartCheckoutTest extends TestCase
             ['seller_id' => User::factory()->create()->id, 'status' => 'pending'],
         ]);
         $this->post(route('pesanan.cancel.review', $order), ['decision' => 'reject'])->assertSessionHas('success');
-        $this->post(route('pesanan.ship', $order), ['shipping_courier' => 'Kurir Tes'])->assertSessionHas('success');
+        $this->post(route('pesanan.ship', $order), ['shipping_courier' => 'Kurir Tes', 'tracking_number' => 'RESI-TES'])->assertSessionHas('success');
         $this->assertDatabaseHas('orders', ['id' => $order->id, 'status' => 'dikirim', 'inventory_deducted' => 1]);
         $this->assertDatabaseHas('products', ['id' => $this->product->id, 'stock' => 1]);
     }
 
     public function test_processed_order_allows_three_cancellation_requests_and_rejects_the_fourth(): void
     {
-        $order = $this->checkoutCod();
+        $order = $this->checkoutPaidOrder();
         $request = route('pesanan.cancel', $order);
         $review = route('pesanan.cancel.review', $order);
         $this->actingAs($this->seller)->post(route('orders.start-processing', $order))->assertSessionHas('success');
@@ -214,7 +214,7 @@ class CartCheckoutTest extends TestCase
 
     public function test_order_can_be_cancelled_without_approval_before_processing_starts(): void
     {
-        $order = $this->checkoutCod();
+        $order = $this->checkoutPaidOrder();
 
         $this->post(route('pesanan.cancel', $order), ['reason' => 'Pesanan tes'])
             ->assertSessionHas('success');
@@ -233,7 +233,7 @@ class CartCheckoutTest extends TestCase
             'selesai' => ['selesai'],
             'dibatalkan' => ['dibatalkan', 'batal'],
         ];
-        $order = $this->checkoutCod();
+        $order = $this->checkoutPaidOrder();
 
         foreach ($tabs as $statuses) {
             foreach ($statuses as $status) {
@@ -255,14 +255,28 @@ class CartCheckoutTest extends TestCase
         }
     }
 
-    private function checkoutCod(): Order
+    private function checkoutPaidOrder(): Order
     {
         $this->actingAs($this->buyer)->post(route('cart.add', $this->product->id))->assertRedirect(route('cart.index'));
         $this->selectProductForCheckout();
-        $this->post(route('checkout.store'), array_replace($this->checkoutInput(), ['metode_bayar' => 'COD (Bayar di Tempat)']))
+        $this->post(route('checkout.store'), $this->checkoutInput())
             ->assertRedirect('/pesanan-berhasil');
 
-        return Order::sole();
+        $order = Order::sole();
+        $order->update(['status' => 'dikemas', 'paid_at' => now()]);
+        return $order;
+    }
+
+    public function test_cod_checkout_is_rejected_without_reserving_stock(): void
+    {
+        $this->actingAs($this->buyer)->post(route('cart.add', $this->product->id))->assertRedirect(route('cart.index'));
+        $this->selectProductForCheckout();
+        $this->post(route('checkout.store'), array_replace($this->checkoutInput(), [
+            'metode_bayar' => 'COD (Bayar di Tempat)',
+        ]))->assertSessionHasErrors('metode_bayar');
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseHas('products', ['id' => $this->product->id, 'stock' => 2]);
+        $this->assertDatabaseHas('cart_items', ['user_id' => $this->buyer->id, 'product_id' => $this->product->id]);
     }
 
     private function selectProductForCheckout(): void
