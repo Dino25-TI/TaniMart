@@ -18,12 +18,11 @@ class PasswordRecoveryController extends Controller
 
     public function send(Request $request)
     {
-        $request->validate(['email' => ['required', 'email']]);
+        $request->validate(['email' => ['required', 'string', 'email', 'max:255']]);
         try {
             Password::sendResetLink($request->only('email'));
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning('Password reset mail failed', ['error_type' => get_class($e)]);
-            return back()->withErrors(['email' => 'Email pemulihan belum dapat dikirim. Hubungi admin.']);
         }
         return back()->with('success', 'Jika email terdaftar, petunjuk pemulihan akan dikirim.');
     }
@@ -35,8 +34,8 @@ class PasswordRecoveryController extends Controller
 
     public function reset(Request $request)
     {
-        $data = $request->validate(['token' => ['required'], 'email' => ['required', 'email'],
-            'password' => ['required', 'min:8', 'confirmed']]);
+        $data = $request->validate(['token' => ['required', 'string', 'max:255'], 'email' => ['required', 'string', 'email', 'max:255'],
+            'password' => ['required', 'string', 'min:8', 'max:4096', 'confirmed']]);
         $status = Password::reset($data, function (User $user, string $password) {
             $user->forceFill(['password' => Hash::make($password), 'remember_token' => Str::random(60)])->save();
             event(new PasswordReset($user));

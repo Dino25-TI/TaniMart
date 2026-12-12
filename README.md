@@ -9,6 +9,34 @@
 
 ## Pengujian pembayaran TaniMart
 
+### Pengujian browser otomatis
+
+Prasyarat: Node.js 20.19+ atau 22.12+ (disarankan Node 24), Google Chrome, PHP dengan PDO SQLite, dan dependency Composer terpasang. Jalankan dari folder proyek:
+
+```sh
+npm ci
+npm run test:browser
+npm run test:browser:report
+```
+
+Runner Playwright menjalankan server khusus pada `127.0.0.1:18770` dengan database SQLite, sesi, cache tampilan, dan akun dummy sementara di folder temp. Server menolak memakai port yang sedang terpakai; server aplikasi lokal pada port 8000 tidak digunakan. `.env` proyek tidak dimuat oleh bootstrap browser, koneksi database hanya SQLite sementara, dan request layanan eksternal diblokir. CSRF tetap aktif karena lingkungan browser memakai `browser-testing`, bukan bypass PHPUnit. Jangan menjalankan `tests/Browser/setup.php` sebagai seeder database lokal.
+
+Empat skenario dijalankan dalam dua konfigurasi Chrome: desktop dan emulasi Pixel 7. Skenario mencakup login salah/benar serta tiga role, pencarian → keranjang → perubahan jumlah → pembuatan pesanan, navigasi/filter admin serta keyboard modal, dan inbox admin/pribadi. Checkout berhenti pada pesanan berhasil dibuat; pembayaran Midtrans sungguhan tidak disimulasikan oleh browser suite ini. Tes backend webhook/refund tetap dijalankan melalui PHPUnit.
+
+Pada Laragon, runner mendeteksi PHP 8.1.10 di lokasi yang digunakan proyek ini. Jika berbeda, isi `TANIMART_TEST_PHP` dengan path executable PHP yang sesuai. Chromium/Chrome yang dipakai adalah channel Chrome terpasang; tidak perlu mengunduh browser tambahan untuk konfigurasi bawaan. Hasil gagal menyimpan screenshot dan trace dalam `test-results`, laporan HTML dalam `playwright-report`; keduanya diabaikan Git. Ini belum pengujian Safari/Firefox atau perangkat fisik.
+
+### Microinteractions
+
+Pedoman warna, tipografi, jarak, komponen, animasi, dan aksesibilitas tersedia di [DESIGN.md](DESIGN.md). `public/css/accessibility.css` menyediakan fokus keyboard, target sentuh, dan perbaikan layout checkout. Dialog pencarian menahan fokus serta menonaktifkan interaksi latar selama terbuka; Escape mengembalikan fokus ke tombol pemicu. Tombol kata sandi memiliki nama dan status aksesibel, dan form utama memakai autocomplete sesuai kegunaan.
+
+Audit awal mencakup beranda, detail produk, keranjang, checkout, login, registrasi, TaniAI, dan dashboard admin pada lebar 320/390/768/1366 px. Nama produk panjang pada ringkasan checkout kini membungkus tanpa membuat halaman melebar. Label kontrol dan alur fokus diuji melalui Chrome headless. Pemeriksaan pembaca layar, zoom lintas browser, perangkat fisik, dan keseluruhan kontras setiap komponen belum merupakan audit kepatuhan WCAG penuh.
+
+Efek antarmuka bersama ada di `public/css/interactions.css` dan `public/js/interactions.js`, dimuat melalui `partials.interactions`. Tombol memiliki feedback tekan/fokus, kartu beranda memiliki hover ringan, bagian beranda memiliki reveal singkat, dan gambar produk menampilkan shimmer hanya ketika benar-benar memuat. Gambar gagal memakai pesan pengganti. Konten tetap terlihat jika JavaScript tidak berjalan.
+
+Loading submit hanya memberi feedback pada login, registrasi, pemulihan password, dan penambahan keranjang. Tidak ada request AJAX tambahan atau perubahan mekanisme pembayaran, refund, pembatalan, maupun pencairan. Tombol tidak dinonaktifkan oleh skrip ini agar nilai submitter tetap ikut terkirim. Status dipulihkan saat kembali melalui riwayat browser. Pesan sukses memakai toast yang dapat ditutup, tanpa menggandakan toast lama. Pengaturan `prefers-reduced-motion` mematikan efek gerak dan smooth scrolling.
+
+Uji manual: tekan tombol dengan mouse/keyboard, coba tambah keranjang, kembali melalui Back, periksa gambar pada koneksi lambat atau gagal, tutup notifikasi sukses, dan aktifkan Reduced motion di DevTools. Efek parallax, pinned scroll, magnetic button, serta library eksternal belum dipasang karena tidak diperlukan untuk perubahan ini.
+
 ### Setelah menarik pembaruan branch dino
 
 Jalankan dari folder proyek:

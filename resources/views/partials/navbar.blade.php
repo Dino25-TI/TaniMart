@@ -1,3 +1,4 @@
+@include('partials.interactions')
 @php
     $cartTotalQty = 0;
     $unreadChatCount = 0;
@@ -1330,12 +1331,23 @@
 
     document.addEventListener('keydown', function(event) {
         if (event.key !== 'Escape') return;
+        const searchDialog = document.getElementById('tmSearchOverlay');
+        if (searchDialog && !searchDialog.hidden) return;
         const dropdown = document.getElementById('tmDropdownMenu');
         const container = document.getElementById('tmUserDropdownContainer');
         const trigger = document.getElementById('tmUserTrigger');
+        const wasOpen = dropdown && dropdown.classList.contains('show');
         if (dropdown) dropdown.classList.remove('show');
         if (container) container.classList.remove('active');
         if (trigger) trigger.setAttribute('aria-expanded', 'false');
+        if (wasOpen && trigger) trigger.focus();
+        const mobileMenu = document.getElementById('tmNavbarMenu');
+        const mobileTrigger = document.querySelector('[aria-controls="tmNavbarMenu"]');
+        if (mobileMenu?.classList.contains('show')) {
+            mobileMenu.classList.remove('show');
+            mobileTrigger?.setAttribute('aria-expanded', 'false');
+            if (!wasOpen) mobileTrigger?.focus();
+        }
     });
 
     (function () {
@@ -1357,6 +1369,7 @@
         let version = 0;
         let selectedIndex = -1;
         let links = [];
+        const inertBackground = new Map();
 
         function el(tag, cls, content) {
             const node = document.createElement(tag);
@@ -1389,6 +1402,8 @@
             hideResults();
             overlay.hidden = true;
             backdrop.hidden = true;
+            inertBackground.forEach((previous, element) => { element.inert = previous; });
+            inertBackground.clear();
             openBtn.setAttribute('aria-expanded', 'false');
             openBtn.focus();
         }
@@ -1405,6 +1420,11 @@
             positionSearch();
             backdrop.hidden = false;
             overlay.hidden = false;
+            Array.from(document.body.children).forEach(element => {
+                if (element === overlay || element === backdrop || ['SCRIPT','STYLE','LINK','TEMPLATE'].includes(element.tagName)) return;
+                inertBackground.set(element, element.inert);
+                element.inert = true;
+            });
             openBtn.setAttribute('aria-expanded', 'true');
             input.focus();
             input.select();
@@ -1416,6 +1436,14 @@
         openBtn.addEventListener('click', openSearch);
         closeBtn.addEventListener('click', closeSearch);
         backdrop.addEventListener('click', closeSearch);
+        overlay.addEventListener('keydown', function(event) {
+            if (event.key !== 'Tab') return;
+            const focusable = Array.from(overlay.querySelectorAll('button:not(:disabled),input:not(:disabled),a[href],[tabindex="0"]'))
+                .filter(element => !element.hidden && element.getClientRects().length);
+            const first = focusable[0], last = focusable[focusable.length-1];
+            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+        });
 
         window.addEventListener('resize', function() {
             if (!overlay.hidden) positionSearch();

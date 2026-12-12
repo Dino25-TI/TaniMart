@@ -28,7 +28,7 @@ class OrderResolutionController extends Controller
     {
         abort_unless((int) $order->user_id === (int) $request->user()->id, 403);
         $data = $request->validate(['reason' => ['required', 'string', 'max:2000'],
-            'evidence' => ['required', 'image', 'mimes:jpeg,png', 'max:3072']]);
+            'evidence' => ['required', 'image', 'mimes:jpeg,png', 'max:3072', new \App\Rules\SafeUpload()]]);
         $path = 'complaints/' . Str::uuid() . '.enc';
         try {
             DB::transaction(function () use ($request, $order, $data, $path) {
@@ -132,7 +132,7 @@ class OrderResolutionController extends Controller
 
     public function delivered(Request $request, Order $order)
     {
-        $request->validate(['proof' => ['required', 'image', 'mimes:jpeg,png', 'max:3072']]);
+        $request->validate(['proof' => ['required', 'image', 'mimes:jpeg,png', 'max:3072', new \App\Rules\SafeUpload()]]);
         $path = 'delivery-proofs/' . Str::uuid() . '.enc';
         try {
             DB::transaction(function () use ($request, $order, $path) {

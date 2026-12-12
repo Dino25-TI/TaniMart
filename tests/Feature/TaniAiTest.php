@@ -43,7 +43,8 @@ class TaniAiTest extends TestCase
             ->assertSessionHasErrors('lampiran');
         $this->actingAs(User::factory()->create());
         foreach ([UploadedFile::fake()->create('besar.pdf', 5121, 'application/pdf'),
-            UploadedFile::fake()->createWithContent('script.php', '<?php echo 1;')] as $file) {
+            UploadedFile::fake()->createWithContent('script.php', '<?php echo 1;'),
+            UploadedFile::fake()->createWithContent('script.php', UploadedFile::fake()->image('daun.png')->get())] as $file) {
             $this->post(route('konsultasi.tanya'), ['lampiran' => $file])->assertSessionHasErrors('lampiran');
         }
         Http::assertNothingSent();

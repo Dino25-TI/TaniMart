@@ -420,6 +420,7 @@
 <body>
 
     @include('partials.navbar')
+    <main id="tm-main-content" tabindex="-1">
 
     {{-- ===== BREADCRUMB ===== --}}
     <div class="breadcrumb-wrap">
@@ -754,6 +755,7 @@
     @endif
 
     {{-- ===== FOOTER ===== --}}
+    </main>
     @include('partials.footer')
 
 </body>

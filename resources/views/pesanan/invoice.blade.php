@@ -179,6 +179,9 @@
     </div>
 
     <div class="invoice-card">
+        @if($sellerInvoice ?? false)
+            <p>Rincian item milik toko Anda.</p>
+        @endif
         <div class="invoice-header">
             <div>
                 <div class="brand-logo">🌱 TaniMart</div>

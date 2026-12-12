@@ -1402,6 +1402,7 @@
     ======================================================== --}}
 
     @include('partials.navbar')
+    <main id="tm-main-content" tabindex="-1">
 
 
     {{-- ========================================================
@@ -2860,6 +2861,7 @@
          Tidak mengubah struktur maupun link Laravel.
     ======================================================== --}}
 
+    </main>
     @include('partials.footer')
 
 

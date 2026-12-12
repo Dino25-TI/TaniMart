@@ -286,12 +286,13 @@
             color: #24583b;
         }
     </style>
+    @include('partials.interactions')
 </head>
 <body>
 
-    <div class="auth-container">
+    <div class="auth-container" role="main" id="tm-main-content" tabindex="-1">
         <div class="auth-card">
-            
+
             <div class="auth-header">
                 <a href="/" class="auth-logo">🌱 TaniMart</a>
                 <h1 class="auth-title">Selamat Datang!</h1>
@@ -342,14 +343,14 @@
                     <label class="form-label" for="email">Alamat Email</label>
                     <div class="input-wrapper">
                         <i class="fa-regular fa-envelope input-icon"></i>
-                        <input 
-                            type="email" 
-                            name="email" 
-                            id="email" 
-                            class="form-control" 
-                            placeholder="nama@email.com" 
-                            value="{{ old('email') }}" 
-                            required 
+                        <input
+                            type="email"
+                            name="email" autocomplete="email"
+                            id="email"
+                            class="form-control"
+                            placeholder="nama@email.com"
+                            value="{{ old('email') }}"
+                            required
                             autofocus
                         >
                     </div>
@@ -359,15 +360,15 @@
                     <label class="form-label" for="password">Kata Sandi</label>
                     <div class="input-wrapper">
                         <i class="fa-solid fa-lock input-icon"></i>
-                        <input 
-                            type="password" 
-                            name="password" 
-                            id="password" 
-                            class="form-control" 
-                            placeholder="••••••••" 
+                        <input
+                            type="password"
+                            name="password" autocomplete="current-password"
+                            id="password"
+                            class="form-control"
+                            placeholder="••••••••"
                             required
                         >
-                        <button type="button" class="password-toggle" onclick="togglePassword('password', this)" title="Lihat password">
+                        <button type="button" class="password-toggle" onclick="togglePassword('password', this)" title="Tampilkan kata sandi" aria-label="Tampilkan kata sandi" aria-pressed="false">
                             <i class="fa-regular fa-eye"></i>
                         </button>
                     </div>
@@ -403,6 +404,10 @@
         function togglePassword(inputId, btn) {
             const input = document.getElementById(inputId);
             const icon = btn.querySelector('i');
+            const showing = input.type === 'password';
+            btn.setAttribute('aria-pressed', String(showing));
+            btn.setAttribute('aria-label', showing ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi');
+            btn.title = showing ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi';
             if (input.type === 'password') {
                 input.type = 'text';
                 icon.classList.remove('fa-eye');

@@ -263,6 +263,15 @@ class OrderController extends Controller
 
         $order->load(['user', 'items.product', 'items.seller']);
 
-        return view('pesanan.invoice', compact('order'));
+        $sellerInvoice = !$isBuyer && !auth()->user()->isAdmin();
+        if ($sellerInvoice) {
+            // Scope legacy mixed-store invoices without changing the saved order.
+            $items = $order->items->where('seller_id', auth()->id())->values();
+            $order->setRelation('items', $items);
+            $order->total = $items->sum('subtotal');
+        }
+
+        return response()->view('pesanan.invoice', compact('order', 'sellerInvoice'))
+            ->header('Cache-Control', 'private, no-store');
     }
 }

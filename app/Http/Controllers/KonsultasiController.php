@@ -29,7 +29,7 @@ class KonsultasiController extends Controller
     {
         $data = $request->validate([
             'pertanyaan' => 'nullable|required_without:lampiran|string|min:2|max:1000',
-            'lampiran' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf,txt|max:5120',
+            'lampiran' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf,txt', 'max:5120', new \App\Rules\SafeUpload()],
         ], [
             'pertanyaan.required' => 'Pertanyaan tidak boleh kosong.',
             'pertanyaan.min' => 'Pertanyaan minimal 2 karakter.',

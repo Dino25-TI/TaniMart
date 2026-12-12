@@ -30,7 +30,7 @@ class SellerVerificationController extends Controller
             'bank_name' => ['required', 'string', 'max:80'],
             'account_holder' => ['required', 'string', 'max:100'],
             'account_number' => ['required', 'string', 'regex:/^[0-9]{5,32}$/'],
-            'identity_document' => ['required', 'image', 'mimes:jpg,jpeg,png', 'max:3072'],
+            'identity_document' => ['required', 'image', 'mimes:jpg,jpeg,png', 'max:3072', new \App\Rules\SafeUpload()],
             'account_change' => ['nullable', 'boolean'],
         ]);
 

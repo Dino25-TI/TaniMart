@@ -175,6 +175,7 @@ class ProfileController extends Controller
                 'image',
                 'mimes:jpeg,png,webp',
                 'max:2048',
+                new \App\Rules\SafeUpload(),
             ],
         ]);
 

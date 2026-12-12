@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 
 class AuthController extends Controller
 {
@@ -29,8 +30,8 @@ class AuthController extends Controller
     public function login(Request $request)
     {
         $credentials = $request->validate([
-            'email' => 'required|email',
-            'password' => 'required',
+            'email' => 'required|string|email|max:255',
+            'password' => 'required|string|max:4096',
         ], [
             'email.required' => 'Email wajib diisi.',
             'email.email' => 'Format email tidak valid.',
@@ -38,11 +39,18 @@ class AuthController extends Controller
         ]);
 
         $remember = $request->boolean('remember');
+        $key = 'login:' . hash('sha256', mb_strtolower($credentials['email']) . '|' . $request->ip());
+        if (RateLimiter::tooManyAttempts($key, 5)) {
+            return back()->withErrors(['email' => 'Terlalu banyak percobaan masuk. Coba lagi dalam '
+                . RateLimiter::availableIn($key) . ' detik.'])->onlyInput('email');
+        }
 
         if (Auth::attempt($credentials, $remember)) {
+            RateLimiter::clear($key);
             $request->session()->regenerate();
 
             $user = Auth::user();
+            $request->session()->put('auth_password_hash.' . $user->id, $user->getAuthPassword());
 
             if ($user->isAdmin()) {
                 return redirect()->intended(route('admin.dashboard'))
@@ -52,6 +60,8 @@ class AuthController extends Controller
             return redirect()->intended('/')
                 ->with('success', "Halo {$user->name}! Senang melihatmu kembali di TaniMart 🌱");
         }
+
+        RateLimiter::hit($key, 60);
 
         return back()->withErrors([
             'email' => 'Email atau kata sandi tidak cocok dengan data kami.',
@@ -113,6 +123,7 @@ class AuthController extends Controller
 
         Auth::login($user);
         $request->session()->regenerate();
+        $request->session()->put('auth_password_hash.' . $user->id, $user->getAuthPassword());
 
         if ($user->isAdmin()) {
             return redirect()->route('admin.dashboard')

@@ -91,7 +91,7 @@ class AdminWithdrawalController extends Controller
             'decision' => ['required', 'in:completed,rejected'],
             'reference' => ['nullable', 'required_if:decision,completed', 'string', 'max:100'],
             'review_note' => ['nullable', 'required_if:decision,rejected', 'string', 'max:500'],
-            'proof' => ['nullable', 'required_if:decision,completed', 'image', 'mimes:jpeg,png', 'max:3072'],
+            'proof' => ['nullable', 'required_if:decision,completed', 'image', 'mimes:jpeg,png', 'max:3072', new \App\Rules\SafeUpload()],
             'amount' => ['nullable', 'required_if:decision,completed', 'integer', 'min:1'],
             'recipient_confirmed' => ['exclude_unless:decision,completed', 'required', 'accepted'],
             'not_transferred' => ['exclude_unless:decision,rejected', 'required', 'accepted'],

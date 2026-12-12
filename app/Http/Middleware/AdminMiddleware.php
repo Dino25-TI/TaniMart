@@ -23,7 +23,10 @@ class AdminMiddleware
             return redirect('/')->with('error', 'Akses ditolak! Halaman ini hanya diperuntukkan untuk Administrator.');
         }
 
-        return $next($request);
+        $response = $next($request);
+        $response->headers->set('Cache-Control', 'private, no-store');
+
+        return $response;
     }
 }
 

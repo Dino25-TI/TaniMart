@@ -27,7 +27,7 @@ class AdminRefundController extends Controller
         $data = $request->validate([
             'refund_reference' => ['required', 'string', 'max:100'],
             'amount' => ['required', 'integer', 'min:1'],
-            'refund_proof' => ['required', 'image', 'mimes:jpeg,png', 'max:3072'],
+            'refund_proof' => ['required', 'image', 'mimes:jpeg,png', 'max:3072', new \App\Rules\SafeUpload()],
             'recipient_confirmed' => ['required', 'accepted'],
         ]);
 

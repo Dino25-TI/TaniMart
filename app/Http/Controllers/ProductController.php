@@ -97,7 +97,7 @@ class ProductController extends Controller
             'location' => 'required|string|max:100',
             'description' => 'nullable|string|max:2000',
             'icon' => 'nullable|string|max:10',
-            'image' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:3072',
+            'image' => ['nullable', 'image', 'mimes:jpeg,png,jpg,webp', 'max:3072', new \App\Rules\SafeUpload()],
         ], [
             'name.required' => 'Nama produk wajib diisi.',
             'category.required' => 'Kategori produk wajib dipilih.',
@@ -188,7 +188,7 @@ class ProductController extends Controller
             'description' => 'nullable|string|max:2000',
             'icon' => 'nullable|string|max:10',
             'status' => 'required|in:tersedia,habis',
-            'image' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:3072',
+            'image' => ['nullable', 'image', 'mimes:jpeg,png,jpg,webp', 'max:3072', new \App\Rules\SafeUpload()],
 
             // Pengaturan stok baru.
             'stock_mode' => 'nullable|in:keep,add,set',
