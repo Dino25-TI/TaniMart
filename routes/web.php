@@ -2,16 +2,31 @@
 
 use Illuminate\Support\Facades\Route;
 use Illuminate\Http\Request;
+
+use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\CancellationController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\AdminController;
+use App\Http\Controllers\AdminOrderController;
+use App\Http\Controllers\AdminRefundController;
+use App\Http\Controllers\AdminWithdrawalController;
+use App\Http\Controllers\SellerWalletController;
+use App\Http\Controllers\RefundAccountController;
+use App\Http\Controllers\AdminSellerVerificationController;
 use App\Http\Controllers\ProductController;
-use App\Http\Controllers\KonsultasiController;
 use App\Http\Controllers\ChatController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\CheckoutController;
+use App\Http\Controllers\TaniAiHistoryController;
+use App\Http\Controllers\MidtransPaymentController;
+use App\Http\Controllers\SellerVerificationController;
+use App\Http\Middleware\EnsureSeller;
+
 use App\Models\Product;
+use App\Http\Controllers\OrderResolutionController;
+use App\Http\Controllers\MarketplaceNoticeController;
+use App\Http\Controllers\PasswordRecoveryController;
 
 /*
 |--------------------------------------------------------------------------
@@ -24,6 +39,10 @@ use App\Models\Product;
 // ===================================
 
 Route::middleware('guest')->group(function () {
+    Route::get('/lupa-password', [PasswordRecoveryController::class, 'requestForm'])->name('password.request');
+    Route::post('/lupa-password', [PasswordRecoveryController::class, 'send'])->middleware('throttle:5,1')->name('password.email');
+    Route::get('/reset-password/{token}', [PasswordRecoveryController::class, 'resetForm'])->name('password.reset');
+    Route::post('/reset-password', [PasswordRecoveryController::class, 'reset'])->middleware('throttle:5,1')->name('password.update');
 
     Route::get('/login', [
         AuthController::class, 'showLoginForm'
@@ -31,7 +50,7 @@ Route::middleware('guest')->group(function () {
 
     Route::post('/login', [
         AuthController::class, 'login'
-    ])->name('login.post');
+    ])->middleware('throttle:login')->name('login.post');
 
     Route::get('/register', [
         AuthController::class, 'showRegisterForm'
@@ -46,6 +65,7 @@ Route::middleware('guest')->group(function () {
 Route::post('/logout', [
     AuthController::class, 'logout'
 ])->name('logout')->middleware('auth');
+
 
 // ===================================
 // SHORTCUT RUTE PINTAS
@@ -74,7 +94,9 @@ Route::get('/jual',
 );
 
 Route::get('/kategori', fn() => redirect('/#kategori'));
+
 Route::get('/produk', fn() => redirect('/#produk'));
+
 Route::get('/products', fn() => redirect('/#produk'));
 
 Route::get('/ai',
@@ -92,6 +114,7 @@ Route::get('/inbox',
 Route::get('/pesanan',
     fn() => redirect()->route('pesanan.saya')
 );
+
 
 // ===================================
 // HALAMAN ADMIN
@@ -114,7 +137,56 @@ Route::prefix('admin')
             AdminController::class, 'deleteUser'
         ])->name('users.delete');
 
+        Route::delete('/products/{product}', [
+            ProductController::class, 'destroy'
+        ])->name('products.archive');
+
+        Route::get('/orders', [AdminOrderController::class, 'index'])->name('orders.index');
+        Route::get('/users', [AdminController::class, 'dashboard'])->name('users.index');
+        Route::get('/products', [AdminController::class, 'dashboard'])->name('products.index');
+        Route::get('/orders/{order}', [AdminOrderController::class, 'show'])->name('orders.show');
+        Route::get('/refunds', [AdminRefundController::class, 'index'])->name('refunds.index');
+        Route::get('/notifikasi', [MarketplaceNoticeController::class, 'adminIndex'])->name('notices.index');
+        Route::post('/notifikasi/{notice}/baca', [MarketplaceNoticeController::class, 'adminRead'])->name('notices.read');
+        Route::get('/withdrawals', [AdminWithdrawalController::class, 'index'])->name('withdrawals.index');
+        Route::get('/withdrawals/{withdrawal}', [AdminWithdrawalController::class, 'show'])->name('withdrawals.show');
+        Route::post('/withdrawals/{withdrawal}/review', [AdminWithdrawalController::class, 'review'])->name('withdrawals.review');
+        Route::post('/withdrawals/{withdrawal}/claim', [AdminWithdrawalController::class, 'claim'])->name('withdrawals.claim');
+        Route::post('/withdrawals/{withdrawal}/release', [AdminWithdrawalController::class, 'release'])->name('withdrawals.release');
+        Route::post('/withdrawals/{withdrawal}/reassign', [AdminWithdrawalController::class, 'reassign'])->name('withdrawals.reassign');
+        Route::post('/orders/{order}/delivered', [OrderResolutionController::class, 'delivered'])->name('orders.delivered');
+        Route::post('/orders/{order}/complaint', [OrderResolutionController::class, 'decide'])->name('orders.complaint.review');
+        Route::get('/complaints', function (\Illuminate\Http\Request $request) {
+            $complaints = app(\App\Services\AdminQueue::class)->apply(\App\Models\OrderComplaint::with('order.user'), $request, 'complaints')->paginate(20)->withQueryString();
+            $owners = \App\Models\User::whereIn('id', $complaints->pluck('reviewed_by')->filter())->pluck('name', 'id');
+            return view('admin.complaints', compact('complaints', 'owners'));
+        })->name('complaints.index');
+        Route::get('/activity', function () {
+            $entries = \Illuminate\Support\Facades\DB::table('marketplace_audit_entries as e')
+                ->leftJoin('users as u', 'u.id', '=', 'e.actor_id')
+                ->select('e.*', 'u.name as actor_name')->orderByDesc('e.id')->paginate(30);
+            return view('admin.activity', compact('entries'));
+        })->name('activity.index');
+        Route::get('/follow-up', function () {
+            $queues = [];
+            foreach (app(\App\Services\MarketplaceFollowup::class)->queries() as $kind => $query) {
+                $queues[$kind] = $query->paginate(10, ['*'], $kind . '_page')->withQueryString();
+            }
+            return view('admin.follow-up', compact('queues'));
+        })->name('follow-up.index');
+        Route::get('/transfer-records', function () {
+            $receipts = \Illuminate\Support\Facades\DB::table('manual_transfer_receipts')->orderByDesc('id')->paginate(20);
+            return response()->view('admin.transfer-records', compact('receipts'))->header('Cache-Control', 'private, no-store');
+        })->name('transfer-records.index');
+        Route::post('/orders/{order}/refund/complete', [AdminRefundController::class, 'complete'])->name('refunds.complete');
+
+        Route::get('/seller-verifications', [AdminSellerVerificationController::class, 'index'])->name('sellers.index');
+        Route::get('/seller-verifications/{verification}', [AdminSellerVerificationController::class, 'show'])->name('sellers.show');
+        Route::get('/seller-verifications/{verification}/document', [AdminSellerVerificationController::class, 'document'])->name('sellers.document');
+        Route::post('/seller-verifications/{verification}/review', [AdminSellerVerificationController::class, 'review'])->name('sellers.review');
+
     });
+
 
 // ===================================
 // FITUR PENGGUNA LOGIN
@@ -122,15 +194,34 @@ Route::prefix('admin')
 
 Route::middleware('auth')->group(function () {
 
+    Route::get('/verifikasi-penjual', [SellerVerificationController::class, 'show'])->name('seller.verification.show');
+    Route::get('/notifikasi', [MarketplaceNoticeController::class, 'index'])->name('notices.index');
+    Route::post('/notifikasi/{notice}/baca', [MarketplaceNoticeController::class, 'read'])->name('notices.read');
+    Route::get('/pesanan/{order}/penyelesaian', [OrderResolutionController::class, 'show'])->name('orders.resolution');
+    Route::post('/pesanan/{order}/komplain', [OrderResolutionController::class, 'complain'])->name('orders.complain');
+    Route::post('/pesanan/{order}/komplain/tanggapan', [OrderResolutionController::class, 'respond'])->name('orders.complaint.respond');
+    Route::post('/pesanan/{order}/retur', [OrderResolutionController::class, 'returnShipment'])->name('orders.return.ship');
+    Route::post('/pesanan/{order}/retur/terima', [OrderResolutionController::class, 'receiveReturn'])->name('orders.return.receive');
+    Route::get('/pesanan/{order}/bukti/{kind}', [OrderResolutionController::class, 'proof'])->name('orders.resolution.proof');
+    Route::get('/saldo-penjual', [SellerWalletController::class, 'index'])->middleware(EnsureSeller::class)->name('seller.wallet');
+    Route::post('/saldo-penjual/pencairan', [SellerWalletController::class, 'store'])->middleware(EnsureSeller::class)->name('seller.withdrawals.store');
+    Route::get('/pencairan/{withdrawal}/bukti', [AdminWithdrawalController::class, 'proof'])->name('withdrawals.proof');
+    Route::put('/profil/rekening-refund', [RefundAccountController::class, 'update'])->name('refund.account.update');
+    Route::get('/pesanan/{order}/bukti-refund', [RefundAccountController::class, 'proof'])->name('refund.proof');
+    Route::post('/verifikasi-penjual', [SellerVerificationController::class, 'store'])
+        ->middleware('throttle:5,1')->name('seller.verification.store');
+
+    // ===================================
     // KELOLA PRODUK
+    // ===================================
 
     Route::get('/jual-produk', [
         ProductController::class, 'create'
-    ])->name('products.create');
+    ])->middleware(EnsureSeller::class)->name('products.create');
 
     Route::post('/jual-produk', [
         ProductController::class, 'store'
-    ])->name('products.store');
+    ])->middleware(EnsureSeller::class)->name('products.store');
 
     Route::get('/produk-saya', [
         ProductController::class, 'myProducts'
@@ -152,7 +243,10 @@ Route::middleware('auth')->group(function () {
         ProductController::class, 'toggleStatus'
     ])->name('products.toggle-status');
 
-    // CHAT
+
+    // ===================================
+    // CHAT ANTAR PENGGUNA
+    // ===================================
 
     Route::get('/pesan', [
         ChatController::class, 'index'
@@ -162,45 +256,36 @@ Route::middleware('auth')->group(function () {
         ChatController::class, 'store'
     ])->name('chat.store');
 
-    // PROFIL
 
-    Route::get('/profil', function () {
+    // ===================================
+    // PROFIL PENGGUNA - REDESIGN STITCH
+    // ===================================
 
-        return view('auth.profil', [
-            'user' => auth()->user()
-        ]);
+    Route::get('/profil', [
+        ProfileController::class, 'show'
+    ])->name('profil');
 
-    })->name('profil');
+    Route::post('/profil', [
+        ProfileController::class, 'update'
+    ])->name('profil.update');
 
-    Route::post('/profil', function (Request $request) {
+    Route::post('/profil/password', [
+        ProfileController::class, 'updatePassword'
+    ])->middleware('throttle:5,1')
+      ->name('profil.password.update');
 
-        $validated = $request->validate([
-            'name' => 'required|string|max:100',
-            'phone' => 'nullable|string|max:20',
-            'password' => 'nullable|string|min:6|confirmed',
-        ]);
+    Route::post('/profil/foto', [
+        ProfileController::class, 'updateAvatar'
+    ])->name('profil.avatar.update');
 
-        $user = auth()->user();
-        $user->name = $validated['name'];
+    Route::delete('/profil/foto', [
+        ProfileController::class, 'removeAvatar'
+    ])->name('profil.avatar.remove');
 
-        if (isset($validated['phone'])) {
-            $user->phone = $validated['phone'];
-        }
 
-        if (!empty($validated['password'])) {
-            $user->password = bcrypt($validated['password']);
-        }
-
-        $user->save();
-
-        return back()->with(
-            'success',
-            'Profil Anda berhasil diperbarui!'
-        );
-
-    })->name('profil.update');
-
+    // ===================================
     // PESANAN PEMBELI
+    // ===================================
 
     Route::get('/pesanan-saya', [
         OrderController::class, 'myOrders'
@@ -210,11 +295,55 @@ Route::middleware('auth')->group(function () {
         fn() => redirect()->route('pesanan.saya')
     )->name('pesanan.riwayat');
 
-    // AKSI PEMBELI
+    Route::get('/pesanan/{order}/invoice', [
+        OrderController::class, 'invoice'
+    ])->name('pesanan.invoice');
+
+
+    // ===================================
+    // PEMBAYARAN MIDTRANS
+    // ===================================
+
+    /*
+     * Tombol Bayar pada Pesanan Saya menggunakan
+     * route pesanan.pay yang sudah ada.
+     *
+     * Sekarang diarahkan ke Midtrans, bukan lagi
+     * pembayaran simulasi OrderController@pay.
+     */
 
     Route::post('/pesanan/{order}/bayar', [
-        OrderController::class, 'pay'
+        MidtransPaymentController::class, 'legacyPay'
     ])->name('pesanan.pay');
+
+    /*
+     * Halaman pembayaran per nomor pesanan.
+     */
+
+    Route::get('/pesanan/{order}/midtrans', [
+        MidtransPaymentController::class, 'show'
+    ])->name('midtrans.show');
+
+    /*
+     * Menyiapkan token pembayaran Snap.
+     */
+
+    Route::post('/pesanan/{order}/midtrans/prepare', [
+        MidtransPaymentController::class, 'prepare'
+    ])->name('midtrans.prepare');
+
+    /*
+     * Memeriksa status pembayaran ke API Midtrans.
+     */
+
+    Route::post('/pesanan/{order}/midtrans/check', [
+        MidtransPaymentController::class, 'check'
+    ])->name('midtrans.check');
+
+
+    // ===================================
+    // AKSI PEMBELI
+    // ===================================
 
     Route::post('/pesanan/{order}/batal', [
         CancellationController::class, 'requestCancel'
@@ -232,7 +361,10 @@ Route::middleware('auth')->group(function () {
         OrderController::class, 'submitReview'
     ])->name('pesanan.review');
 
+
+    // ===================================
     // AKSI PENJUAL
+    // ===================================
 
     Route::get('/pesanan-masuk', [
         OrderController::class, 'sellerOrders'
@@ -246,7 +378,10 @@ Route::middleware('auth')->group(function () {
         OrderController::class, 'shipOrder'
     ])->name('pesanan.ship');
 
+
+    // ===================================
     // CHECKOUT DATABASE
+    // ===================================
 
     Route::get('/checkout', [
         CheckoutController::class, 'index'
@@ -257,6 +392,7 @@ Route::middleware('auth')->group(function () {
     ])->name('checkout.store');
 
 });
+
 
 // ===================================
 // FITUR BARU: AUTOCOMPLETE PRODUK
@@ -297,8 +433,9 @@ Route::get('/pencarian/saran', function (Request $request) {
             ? $stockInput
             : '';
 
-    // Hanya produk dengan status aktif.
+    // Hanya produk aktif dan belum diarsipkan.
     $query = Product::query()
+        ->notArchived()
         ->select([
             'id',
             'name',
@@ -381,6 +518,7 @@ Route::get('/pencarian/saran', function (Request $request) {
 })->middleware('throttle:120,1')
   ->name('products.suggestions');
 
+
 // ===================================
 // BERANDA / PASAR
 // ===================================
@@ -425,6 +563,9 @@ Route::get('/', function (Request $request) {
 
     // Produk aktif tetap tampil meski stoknya nol.
     $query = Product::with('user')
+        ->withAvg('reviews', 'rating')
+        ->withCount('reviews')
+        ->notArchived()
         ->where('status', 'tersedia');
 
     // FILTER KATEGORI
@@ -468,7 +609,8 @@ Route::get('/', function (Request $request) {
     $products = $query->get();
 
     // KATEGORI DATABASE
-    $availableCategories = Product::where(
+    $availableCategories = Product::notArchived()
+        ->where(
             'status',
             'tersedia'
         )
@@ -487,6 +629,7 @@ Route::get('/', function (Request $request) {
     ) {
 
         $recommended = Product::with('user')
+            ->notArchived()
             ->where('status', 'tersedia')
             ->where('stock', '>', 0)
             ->latest()
@@ -507,13 +650,17 @@ Route::get('/', function (Request $request) {
 
 });
 
+
 // ===================================
 // HALAMAN DETAIL PRODUK
 // ===================================
 
 Route::get('/produk/{product:slug}', function (Product $product) {
 
+    $product->load(['user', 'reviews.order.user']);
+
     $related = Product::with('user')
+        ->notArchived()
         ->where('category', $product->category)
         ->where('id', '!=', $product->id)
         ->where('status', 'tersedia')
@@ -526,6 +673,16 @@ Route::get('/produk/{product:slug}', function (Product $product) {
     );
 
 })->name('products.show');
+
+
+// ===================================
+// HALAMAN TOKO PENJUAL PUBLIK
+// ===================================
+
+Route::get('/toko/{user}', [
+    ProductController::class, 'storeFront'
+])->name('toko.show');
+
 
 // ===================================
 // KERANJANG BELANJA
@@ -551,6 +708,7 @@ Route::middleware('auth')->group(function () {
 
 });
 
+
 // ===================================
 // HALAMAN PESANAN BERHASIL
 // ===================================
@@ -570,19 +728,56 @@ Route::get('/pesanan-berhasil', function () {
 
 });
 
+
 // ===================================
-// KONSULTASI AI TANIMART
+// TANIAI - KONSULTASI DAN RIWAYAT
 // ===================================
 
+// Halaman konsultasi dan riwayat per akun.
 Route::get('/konsultasi', [
-    KonsultasiController::class, 'index'
+    TaniAiHistoryController::class, 'index'
 ])->name('konsultasi');
 
+// Kirim pertanyaan ke Gemini atau AI lokal.
+Route::get('/konsultasi/lampiran/{message}', [TaniAiHistoryController::class, 'attachment'])
+    ->middleware('auth')->name('konsultasi.lampiran');
+
 Route::post('/konsultasi', [
-    KonsultasiController::class, 'tanya'
-])->middleware('throttle:10,1')
+    TaniAiHistoryController::class, 'tanya'
+])->middleware('throttle:25,1')
   ->name('konsultasi.tanya');
 
+// Memulai percakapan baru tanpa menghapus riwayat.
 Route::post('/konsultasi/reset', [
-    KonsultasiController::class, 'reset'
+    TaniAiHistoryController::class, 'reset'
 ])->name('konsultasi.reset');
+
+// Hapus riwayat milik pengguna.
+Route::delete('/konsultasi/riwayat/{conversation}', [
+    TaniAiHistoryController::class, 'destroyConversation'
+])->middleware('auth')
+  ->name('konsultasi.riwayat.hapus');
+
+
+// ===================================
+// MIDTRANS WEBHOOK
+// ===================================
+
+/*
+ * Notifikasi dari server Midtrans.
+ *
+ * Tidak memerlukan login pengguna.
+ * Dikecualikan dari CSRF karena request
+ * berasal dari server Midtrans.
+ *
+ * Keaslian notifikasi dan status transaksi
+ * WAJIB diverifikasi di MidtransPaymentController.
+ */
+
+Route::post('/midtrans/webhook', [
+    MidtransPaymentController::class, 'webhook'
+])
+->withoutMiddleware(
+    \App\Http\Middleware\VerifyCsrfToken::class
+)
+->name('midtrans.webhook');

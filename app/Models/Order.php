@@ -6,6 +6,19 @@ use Illuminate\Database\Eloquent\Model;
 
 class Order extends Model
 {
+    protected static function booted(): void
+    {
+        static::updated(function (Order $order) {
+            if ($order->wasChanged(['status', 'refund_status'])) {
+                $activity = app(\App\Services\MarketplaceActivity::class);
+                $activity->orderStatus($order);
+                $activity->audit('order', $order->id, 'status-updated',
+                    'Pesanan: ' . $order->getRawOriginal('status') . ' → ' . $order->status
+                    . '. Refund: ' . ($order->getRawOriginal('refund_status') ?? '—') . ' → ' . ($order->refund_status ?? '—'));
+            }
+        });
+    }
+
     protected $fillable = [
         'user_id',
         'order_number',
@@ -23,6 +36,22 @@ class Order extends Model
         'inventory_deducted',
         'cancellation_reason',
         'refund_status',
+        'refund_attempts',
+        'refund_last_attempt_at',
+        'refund_submitted_at',
+        'refund_completed_at',
+        'refund_reference',
+        'refund_proof_path',
+        'refund_proof_mime',
+        'refund_recipient',
+        'refund_payment_type',
+        'refund_note',
+        'refund_confirmed_by',
+        'payment_due_at',
+        'delivered_at',
+        'delivery_proof_path',
+        'delivery_proof_mime',
+        'delivery_confirmed_by',
     ];
 
     protected $casts = [
@@ -30,6 +59,12 @@ class Order extends Model
         'shipped_at' => 'datetime',
         'completed_at' => 'datetime',
         'inventory_deducted' => 'boolean',
+        'refund_last_attempt_at' => 'datetime',
+        'refund_submitted_at' => 'datetime',
+        'refund_completed_at' => 'datetime',
+        'refund_recipient' => 'encrypted',
+        'payment_due_at' => 'datetime',
+        'delivered_at' => 'datetime',
     ];
 
     public function user()
@@ -45,6 +80,36 @@ class Order extends Model
     public function cancellationApprovals()
     {
         return $this->hasMany(OrderCancellationApproval::class);
+    }
+
+    public function complaint()
+    {
+        return $this->hasOne(OrderComplaint::class);
+    }
+
+    public function paymentDeadline()
+    {
+        return $this->payment_due_at ?? $this->created_at->copy()->addMinutes(config('marketplace.payment_minutes', 30));
+    }
+
+    public function getRefundStatusLabelAttribute(): ?string
+    {
+        return match ($this->refund_status) {
+            'pending' => 'Menunggu pengembalian dana',
+            'processing' => 'Pengembalian dana sedang diproses',
+            'manual_review' => 'Pengembalian dana ditinjau admin',
+            'completed' => 'Pengembalian dana selesai',
+            default => null,
+        };
+    }
+
+    public function canRecordManualRefund(): bool
+    {
+        return in_array($this->status, ['dibatalkan', 'batal'], true)
+            && in_array($this->refund_payment_type, ['bank_transfer', 'echannel'], true)
+            && $this->paid_at !== null
+            && in_array($this->refund_status, ['pending', 'manual_review'], true)
+            && $this->refund_submitted_at === null;
     }
 
     // Tetap menggunakan tab Dikemas untuk kedua tahap.

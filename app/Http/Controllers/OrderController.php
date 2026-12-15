@@ -6,7 +6,6 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 class OrderController extends Controller
 {
@@ -16,7 +15,7 @@ class OrderController extends Controller
         $userId = auth()->id();
         $statusTab = $request->query('tab', 'semua');
 
-        $query = Order::with(['items.product', 'items.seller'])
+        $query = Order::with(['items.product', 'items.seller', 'cancellationApprovals'])
             ->where('user_id', $userId);
 
         if ($statusTab === 'belum_bayar') {
@@ -92,6 +91,10 @@ class OrderController extends Controller
 
             abort_unless($isSeller, 403);
 
+            if ($locked->paid_at === null) {
+                return ['error', 'Pembayaran harus terverifikasi sebelum pesanan diproses.'];
+            }
+
             if ($locked->status !== 'dikemas' || $locked->shipped_at !== null) {
                 return ['error', 'Pesanan tidak dapat mulai diproses pada tahap ini.'];
             }
@@ -116,6 +119,10 @@ class OrderController extends Controller
                 return ['error', 'Pesanan hanya dapat dikonfirmasi setelah dikirim.'];
             }
 
+            if ($locked->refund_status || $locked->complaint()->whereIn('status', \App\Models\OrderComplaint::OPEN)->exists()) {
+                return ['error', 'Komplain masih ditangani. Pesanan belum dapat diselesaikan.'];
+            }
+
             $locked->update([
                 'status' => 'selesai',
                 'completed_at' => now(),
@@ -136,6 +143,10 @@ class OrderController extends Controller
 
         if ($order->status !== 'selesai') {
             return back()->with('error', 'Penilaian hanya bisa diberikan setelah pesanan selesai.');
+        }
+
+        if ($item->rating !== null) {
+            return back()->with('error', 'Anda sudah memberikan penilaian untuk produk ini.');
         }
 
         $validated = $request->validate([
@@ -161,7 +172,7 @@ class OrderController extends Controller
         $orderIds = OrderItem::where('seller_id', $sellerId)
             ->pluck('order_id')->unique();
 
-        $query = Order::with(['user', 'items' => function ($q) use ($sellerId) {
+        $query = Order::with(['user', 'cancellationApprovals', 'items' => function ($q) use ($sellerId) {
             $q->where('seller_id', $sellerId)->with('product');
         }])->whereIn('id', $orderIds);
 
@@ -185,6 +196,8 @@ class OrderController extends Controller
                 ->where('status', 'dikirim')->count(),
             'selesai' => Order::whereIn('id', $orderIds)
                 ->where('status', 'selesai')->count(),
+            'dibatalkan' => Order::whereIn('id', $orderIds)
+                ->whereIn('status', ['dibatalkan', 'batal'])->count(),
         ];
 
         return view('pesanan.penjual', compact('orders', 'statusTab', 'counts'));
@@ -196,7 +209,7 @@ class OrderController extends Controller
     {
         $validated = $request->validate([
             'shipping_courier' => 'required|string|max:50',
-            'tracking_number' => 'nullable|string|max:50',
+            'tracking_number' => ['required', 'string', 'max:50', 'regex:/^[A-Za-z0-9][A-Za-z0-9 -]*$/'],
         ]);
 
         $result = DB::transaction(function () use ($order, $validated) {
@@ -208,16 +221,20 @@ class OrderController extends Controller
 
             abort_unless($isSeller, 403);
 
+            if ($locked->paid_at === null) {
+                return ['error', 'Pembayaran harus terverifikasi sebelum pesanan dikirim.'];
+            }
+
             if ($locked->status !== 'diproses' || $locked->shipped_at !== null) {
                 return ['error', 'Klik Mulai Proses Pesanan terlebih dahulu.'];
             }
 
-            if ($locked->cancellationApprovals()->where('status', 'pending')->exists()) {
+            $approvalStatuses = $locked->cancellationApprovals()->pluck('status');
+            if ($approvalStatuses->contains('pending') && !$approvalStatuses->contains('rejected')) {
                 return ['error', 'Pengiriman ditahan karena ada permintaan pembatalan.'];
             }
 
-            $trackingNumber = $validated['tracking_number']
-                ?? ('TMX-' . strtoupper(Str::random(10)));
+            $trackingNumber = $validated['tracking_number'];
 
             $locked->update([
                 'status' => 'dikirim',
@@ -230,5 +247,31 @@ class OrderController extends Controller
         }, 3);
 
         return back()->with($result[0], $result[1]);
+    }
+
+    /**
+     * Cetak Bukti Transaksi / Invoice Pesanan.
+     */
+    public function invoice(Order $order)
+    {
+        $isBuyer = ((int) $order->user_id === (int) auth()->id());
+        $isSeller = $order->items()->where('seller_id', auth()->id())->exists();
+
+        if (!$isBuyer && !$isSeller && !auth()->user()->isAdmin()) {
+            abort(403, 'Akses ditolak.');
+        }
+
+        $order->load(['user', 'items.product', 'items.seller']);
+
+        $sellerInvoice = !$isBuyer && !auth()->user()->isAdmin();
+        if ($sellerInvoice) {
+            // Scope legacy mixed-store invoices without changing the saved order.
+            $items = $order->items->where('seller_id', auth()->id())->values();
+            $order->setRelation('items', $items);
+            $order->total = $items->sum('subtotal');
+        }
+
+        return response()->view('pesanan.invoice', compact('order', 'sellerInvoice'))
+            ->header('Cache-Control', 'private, no-store');
     }
 }

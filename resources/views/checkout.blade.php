@@ -12,7 +12,7 @@
     <style>
         .payment-method-grid {
             display: grid;
-            grid-template-columns: repeat(3, 1fr);
+            grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: 0.75rem;
             margin: 0.6rem 0 1.5rem;
         }
@@ -79,7 +79,7 @@
         </p>
 
         @if ($errors->any())
-            <div class="site-toast site-toast-error" style="position: static; margin-bottom: 1.5rem;">
+            <div class="site-toast site-toast-error" role="alert" style="position: static; margin-bottom: 1.5rem;">
                 @foreach ($errors->all() as $error)
                     <p style="margin: 0;">⚠️ {{ $error }}</p>
                 @endforeach
@@ -97,6 +97,7 @@
                     id="nama"
                     type="text"
                     name="nama"
+                    autocomplete="shipping name"
                     value="{{ old('nama', auth()->check() ? auth()->user()->name : '') }}"
                     placeholder="Masukkan nama penerima"
                     required
@@ -107,6 +108,7 @@
                     id="telepon"
                     type="tel"
                     name="telepon"
+                    autocomplete="shipping tel"
                     value="{{ old('telepon', auth()->check() ? auth()->user()->phone : '') }}"
                     placeholder="Contoh: 081234567890"
                     required
@@ -116,28 +118,21 @@
                 <textarea
                     id="alamat"
                     name="alamat"
+                    autocomplete="shipping street-address"
                     rows="3"
                     placeholder="Nama jalan, nomor rumah, RT/RW, kelurahan, kecamatan, kota..."
                     required
                 >{{ old('alamat') }}</textarea>
 
-                <label style="margin-top: 1rem; display: block; font-weight: 700; color: #1e293b;">
+                <fieldset class="payment-method-fieldset"><legend>
                     <i class="fa-solid fa-credit-card" style="color: #34754a;"></i> Pilih Metode Pembayaran
-                </label>
+                </legend>
                 <div class="payment-method-grid">
                     <label class="payment-option-card">
                         <input type="radio" name="metode_bayar" value="Transfer Bank" checked>
                         <div class="payment-box">
                             <i class="fa-solid fa-building-columns"></i>
                             <span>Transfer Bank</span>
-                        </div>
-                    </label>
-
-                    <label class="payment-option-card">
-                        <input type="radio" name="metode_bayar" value="COD (Bayar di Tempat)">
-                        <div class="payment-box">
-                            <i class="fa-solid fa-hand-holding-dollar"></i>
-                            <span>COD (Bayar di Tempat)</span>
                         </div>
                     </label>
 
@@ -150,6 +145,7 @@
                     </label>
                 </div>
 
+                </fieldset>
                 <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center; font-size: 1rem; padding: 0.9rem;">
                     <i class="fa-solid fa-check"></i> Konfirmasi Pesanan Sekarang →
                 </button>

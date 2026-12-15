@@ -1,0 +1,39 @@
+/* Microinteractions: progressive enhancement; konten tetap tersedia tanpa JavaScript. */
+:root { --tm-motion-fast:150ms; --tm-motion-normal:220ms; --tm-motion-ease:cubic-bezier(.2,.7,.3,1); }
+.tm-ui-control { transition:background-color var(--tm-motion-fast),border-color var(--tm-motion-fast),box-shadow var(--tm-motion-fast),scale var(--tm-motion-fast) var(--tm-motion-ease); }
+.tm-ui-control:focus-visible { outline:3px solid #39855e; outline-offset:3px; }
+.tm-ui-control:not(:disabled):not([aria-disabled="true"]):active { scale:.97; }
+.tm-ui-control:disabled { cursor:not-allowed; }
+.tm-ui-control.is-ui-pending { cursor:progress; }
+.tm-ui-control.is-ui-pending::after { content:""; display:inline-block; width:12px; height:12px; margin-inline-start:7px; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; vertical-align:middle; animation:tm-ui-spin .75s linear infinite; }
+@keyframes tm-ui-spin { to { transform:rotate(360deg); } }
+.tm-ui-status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.tm-ui-image-loading { position:relative; background:#e5eee5; }
+.tm-ui-image-loading::after { content:""; position:absolute; inset:0; pointer-events:none; background:linear-gradient(105deg,transparent 20%,#ffffff80 48%,transparent 75%); background-size:220% 100%; animation:tm-ui-shimmer 1.6s ease-in-out infinite; animation-play-state:paused; }
+.tm-ui-image-loading.is-ui-near::after { animation-play-state:running; }
+@keyframes tm-ui-shimmer { from { background-position:170% 0; } to { background-position:-70% 0; } }
+.tm-ui-image-fallback { display:block; padding:18px; text-align:center; color:#45634e; font-size:12px; }
+.product-image img[hidden] { display:none; }
+.tm-ui-toast { position:fixed; inset:auto 20px 22px auto; width:min(380px,calc(100vw - 32px)); z-index:1100; display:flex; align-items:flex-start; gap:12px; padding:15px 16px; background:#fff; border:1px solid #c8dfce; border-left:4px solid #287147; border-radius:12px; box-shadow:0 8px 28px #163b2420; color:#204b32; font:14px/1.5 'Segoe UI',sans-serif; animation:tm-ui-feedback 220ms var(--tm-motion-ease); }
+.tm-ui-toast > span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.tm-ui-toast button { border:0; background:transparent; color:inherit; width:28px; height:28px; flex-shrink:0; cursor:pointer; font-size:20px; line-height:1; }
+@keyframes tm-ui-feedback { from { opacity:.5; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+@media(hover:hover) and (pointer:fine) {
+    .tm-stitch-home #produk .product-card, .tm-stitch-home #kategori .category-card-link { transition:transform 200ms var(--tm-motion-ease),box-shadow 200ms var(--tm-motion-ease),border-color 200ms; }
+    .tm-stitch-home #produk .product-card:hover { transform:translateY(-3px); box-shadow:0 10px 24px #164e2b14; }
+    .tm-stitch-home #kategori .category-card-link:hover { transform:translateY(-2px); border-color:#a1c9ac; }
+    .admin-workspace .dashboard-action-card { transition:border-color 180ms,box-shadow 180ms; }
+    .admin-workspace .dashboard-action-card:hover { border-color:#88b699; box-shadow:0 5px 14px #164e2b0c; }
+}
+.tm-stitch-home .tm-ui-revealing { animation:tm-ui-reveal 420ms var(--tm-motion-ease) both; animation-delay:var(--tm-reveal-delay,0ms); }
+@keyframes tm-ui-reveal { from { opacity:.6; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } }
+@media(hover:none) {
+    .tm-stitch-home #produk .product-card:hover, .tm-stitch-home #kategori .category-card-link:hover { transform:none; }
+}
+@media(prefers-reduced-motion:reduce) {
+    html { scroll-behavior:auto !important; }
+    .tm-ui-control, .tm-stitch-home #produk .product-card, .tm-stitch-home #kategori .category-card-link, .admin-workspace .dashboard-action-card { transition:none !important; }
+    .tm-ui-control:active { scale:1 !important; }
+    .tm-ui-control.is-ui-pending::after, .tm-ui-image-loading::after, .tm-ui-toast, .tm-stitch-home .tm-ui-revealing { animation:none !important; }
+    .tm-stitch-home #produk .product-card:hover, .tm-stitch-home #kategori .category-card-link:hover { transform:none !important; }
+}

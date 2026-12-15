@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\OrderItem;
 use App\Models\Product;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -21,6 +23,42 @@ class ProductController extends Controller
             ->get();
 
         return view('products.my-products', compact('products'));
+    }
+
+    /**
+     * Halaman profil toko penjual publik.
+     */
+    public function storeFront(User $user)
+    {
+        $products = $user->products()
+            ->withAvg('reviews', 'rating')
+            ->withCount('reviews')
+            ->notArchived()
+            ->where('status', 'tersedia')
+            ->latest()
+            ->get();
+
+        abort_unless($user->canSell() || $products->isNotEmpty(), 404);
+
+        $totalSold = (int) OrderItem::where('seller_id', $user->id)
+            ->whereHas('order', fn ($q) => $q->whereNotIn('status', ['dibatalkan', 'batal']))
+            ->sum('quantity');
+
+        $avgRating = OrderItem::where('seller_id', $user->id)
+            ->whereNotNull('rating')
+            ->avg('rating');
+
+        $totalReviews = OrderItem::where('seller_id', $user->id)
+            ->whereNotNull('rating')
+            ->count();
+
+        return view('products.store-front', [
+            'user' => $user,
+            'products' => $products,
+            'totalSold' => $totalSold,
+            'avgRating' => $avgRating ? round((float) $avgRating, 1) : 0.0,
+            'totalReviews' => $totalReviews,
+        ]);
     }
 
     /**
@@ -59,7 +97,7 @@ class ProductController extends Controller
             'location' => 'required|string|max:100',
             'description' => 'nullable|string|max:2000',
             'icon' => 'nullable|string|max:10',
-            'image' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:3072',
+            'image' => ['nullable', 'image', 'mimes:jpeg,png,jpg,webp', 'max:3072', new \App\Rules\SafeUpload()],
         ], [
             'name.required' => 'Nama produk wajib diisi.',
             'category.required' => 'Kategori produk wajib dipilih.',
@@ -150,7 +188,7 @@ class ProductController extends Controller
             'description' => 'nullable|string|max:2000',
             'icon' => 'nullable|string|max:10',
             'status' => 'required|in:tersedia,habis',
-            'image' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:3072',
+            'image' => ['nullable', 'image', 'mimes:jpeg,png,jpg,webp', 'max:3072', new \App\Rules\SafeUpload()],
 
             // Pengaturan stok baru.
             'stock_mode' => 'nullable|in:keep,add,set',
@@ -214,6 +252,12 @@ class ProductController extends Controller
                 ->firstOrFail();
 
             $this->ensureCanManage($locked);
+
+            if ($locked->status !== 'tersedia' && $validated['status'] === 'tersedia' && !auth()->user()->canSell()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'status' => 'Verifikasi penjual diperlukan untuk mengaktifkan kembali produk.',
+                ]);
+            }
 
             $locked->fill($validated);
 
@@ -293,7 +337,9 @@ class ProductController extends Controller
 
         }, 3);
 
-        return redirect()->route('products.my')
+        $destination = request()->routeIs('admin.products.archive') ? 'admin.dashboard' : 'products.my';
+
+        return redirect()->route($destination)
             ->with(
                 'success',
                 "Produk '{$product->name}' dihapus dari kios. "
@@ -314,13 +360,17 @@ class ProductController extends Controller
     {
         $this->ensureCanManage($product);
 
-        [$name, $status] = DB::transaction(function () use ($product) {
+        $result = DB::transaction(function () use ($product) {
 
             $locked = Product::whereKey($product->id)
                 ->lockForUpdate()
                 ->firstOrFail();
 
             $this->ensureCanManage($locked);
+
+            if ($locked->status !== 'tersedia' && !auth()->user()->canSell()) {
+                return null;
+            }
 
             $locked->status = $locked->status === 'tersedia'
                 ? 'habis'
@@ -335,6 +385,11 @@ class ProductController extends Controller
 
         }, 3);
 
+        if ($result === null) {
+            return redirect()->route('seller.verification.show')->with('error', 'Verifikasi penjual diperlukan untuk mengaktifkan kembali produk.');
+        }
+
+        [$name, $status] = $result;
         $label = $status === 'tersedia'
             ? 'diaktifkan dan ditampilkan di Pasar'
             : 'dinonaktifkan dan disembunyikan dari Pasar';

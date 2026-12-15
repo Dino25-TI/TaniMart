@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -456,9 +455,7 @@
                     $cancelRows->contains('status', 'approved') &&
                     $cancelPending;
 
-                $paymentReady =
-                    $order->payment_method === 'COD (Bayar di Tempat)' ||
-                    $order->paid_at !== null;
+                $paymentReady = $order->paid_at !== null;
 
                 // Penjual belum mulai mengerjakan pesanan.
                 $canStart =
@@ -476,6 +473,12 @@
             @endphp
 
             <div class="seller-card">
+                @if(in_array($order->status, ['dikemas', 'diproses'], true) && $order->paid_at)
+                    <p>Batas pemrosesan {{ $order->paid_at->copy()->addHours(config('marketplace.seller_processing_hours'))->format('d/m/Y H:i') }}.</p>
+                @endif
+                @if($order->status === 'dikirim' || $order->complaint()->exists())
+                    <p><a href="{{ route('orders.resolution', $order) }}">Pengiriman, komplain dan retur</a></p>
+                @endif
 
                 {{-- HEADER KARTU --}}
                 <div class="seller-card-top">
@@ -873,6 +876,15 @@
                                 Pesanan Dibatalkan
                             </span>
                         @endif
+
+                        <a
+                            href="{{ route('pesanan.invoice', $order->id) }}"
+                            class="btn btn-secondary"
+                            style="font-size:.82rem; padding:.45rem .9rem; text-decoration:none; border-radius:10px;"
+                            title="Lihat &amp; Cetak Invoice"
+                        >
+                            <i class="fa-solid fa-file-invoice"></i> Invoice
+                        </a>
                     </div>
                 </div>
             </div>
@@ -1014,15 +1026,16 @@
                         class="ship-form-label"
                         for="trackingNumber"
                     >
-                        Nomor Resi / Bukti Pengiriman (Opsional):
+                        Nomor Resi Pengiriman:
                     </label>
 
                     <input
                         id="trackingNumber"
                         type="text"
                         name="tracking_number"
+                        required
                         class="ship-form-field"
-                        placeholder="Kosongkan untuk nomor otomatis"
+                        placeholder="Masukkan nomor resi dari kurir"
                     >
                 </div>
 

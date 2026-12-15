@@ -1,0 +1,23 @@
+/* Aksesibilitas bersama, tanpa perubahan logika transaksi. */
+body :is(a,button,input,select,textarea,summary,[tabindex]):focus-visible { outline:3px solid #287147 !important; outline-offset:3px !important; }
+.tm-skip-link { position:fixed; top:-100px; left:16px; z-index:2000; padding:12px 18px; background:#fff; border:2px solid #064633; border-radius:8px; color:#064633; font:600 14px/1.5 'Segoe UI',sans-serif; }
+.tm-skip-link:focus { top:12px; }
+body :is(.muted,.section-description,.queue-help,.ai-disclaimer) { color:#52645a; }
+.payment-option-card input:focus-visible + .payment-box { outline:3px solid #287147; outline-offset:3px; }
+.payment-method-fieldset { border:0; padding:0; margin:20px 0 0; min-width:0; }
+.payment-method-fieldset legend { font-weight:700; }
+.password-toggle { min-width:36px; min-height:36px; }
+.checkout-layout { grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr); }
+.checkout-form,.checkout-summary { min-width:0; }
+.checkout-summary .summary-item > span { min-width:0; }
+.checkout-summary .summary-item > span strong { white-space:normal; overflow-wrap:anywhere; }
+.checkout-summary .summary-item > strong { flex-shrink:0; }
+.checkout-form .btn { white-space:normal; }
+@media(max-width:700px) { .checkout-layout { grid-template-columns:minmax(0,1fr); } .checkout-summary .summary-total { flex-wrap:wrap; } }
+@media(pointer:coarse) {
+    body :is(button,.action,.btn,.tm-nav-link,.tm-dropdown-item) { min-height:44px; }
+    body :is(button,.action,.btn) { min-width:44px; }
+    body :is(input,select,textarea) { font-size:16px !important; }
+    .password-toggle { min-width:44px; min-height:44px; }
+}
+@media(prefers-reduced-motion:reduce) { html { scroll-behavior:auto !important; } }

@@ -16,6 +16,15 @@ class Handler extends ExceptionHandler
         'current_password',
         'password',
         'password_confirmation',
+        'legal_name',
+        'seller_address',
+        'bank_name',
+        'account_holder',
+        'account_number',
+        'buyer_address',
+        'refund_bank',
+        'refund_account_holder',
+        'refund_account_number',
     ];
 
     /**

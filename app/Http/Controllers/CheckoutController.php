@@ -157,7 +157,6 @@ class CheckoutController extends Controller
                 'required',
                 Rule::in([
                     'Transfer Bank',
-                    'COD (Bayar di Tempat)',
                     'QRIS / E-Wallet',
                 ]),
             ],
@@ -251,40 +250,58 @@ class CheckoutController extends Controller
                 ]);
             }
 
-            $orderNumber = 'TM-' . strtoupper(Str::random(12));
-            $isCod = $data['metode_bayar'] === 'COD (Bayar di Tempat)';
 
-            // COD dikemas, Transfer/QRIS menunggu pembayaran.
-            $order = Order::create([
-                'user_id' => $userId,
-                'order_number' => $orderNumber,
-                'customer_name' => $data['nama'],
-                'customer_phone' => $data['telepon'],
-                'customer_address' => $data['alamat'],
-                'total' => $total,
-                'payment_method' => $data['metode_bayar'],
-                'shipping_courier' => 'Kurir TaniExpress',
-                'status' => $isCod ? 'dikemas' : 'belum_bayar',
-                'paid_at' => null,
-                'inventory_deducted' => true,
-            ]);
+            // Pecah pesanan per penjual (toko) agar status pengiriman & pembatalan tidak saling bertabrakan.
+            $itemsBySeller = $items->groupBy(function ($cart) use ($products) {
+                return (int) ($products[$cart->product_id]->user_id ?? 0);
+            });
 
-            foreach ($items as $cart) {
-                $product = $products[$cart->product_id];
-                $quantity = (int) $cart->quantity;
-                $price = (int) $product->price;
+            $createdOrderNumbers = [];
 
-                OrderItem::create([
-                    'order_id' => $order->id,
-                    'product_id' => $product->id,
-                    'seller_id' => $product->user_id,
-                    'product_name' => $product->name,
-                    'quantity' => $quantity,
-                    'price' => $price,
-                    'subtotal' => $price * $quantity,
+            foreach ($itemsBySeller as $sellerItems) {
+                $storeTotal = 0;
+
+                foreach ($sellerItems as $cart) {
+                    $product = $products[$cart->product_id];
+                    $storeTotal += (int) $product->price * (int) $cart->quantity;
+                }
+
+                $orderNumber = 'TM-' . strtoupper(Str::random(12));
+                $createdOrderNumbers[] = $orderNumber;
+
+                // Pembayaran digital diverifikasi melalui Midtrans.
+                $order = Order::create([
+                    'user_id' => $userId,
+                    'order_number' => $orderNumber,
+                    'customer_name' => $data['nama'],
+                    'customer_phone' => $data['telepon'],
+                    'customer_address' => $data['alamat'],
+                    'total' => $storeTotal,
+                    'payment_method' => $data['metode_bayar'],
+                    'shipping_courier' => 'Kurir TaniExpress',
+                    'status' => 'belum_bayar',
+                    'paid_at' => null,
+                    'inventory_deducted' => true,
+                    'payment_due_at' => now()->addMinutes(config('marketplace.payment_minutes', 30)),
                 ]);
 
-                $product->decrement('stock', $quantity);
+                foreach ($sellerItems as $cart) {
+                    $product = $products[$cart->product_id];
+                    $quantity = (int) $cart->quantity;
+                    $price = (int) $product->price;
+
+                    OrderItem::create([
+                        'order_id' => $order->id,
+                        'product_id' => $product->id,
+                        'seller_id' => $product->user_id,
+                        'product_name' => $product->name,
+                        'quantity' => $quantity,
+                        'price' => $price,
+                        'subtotal' => $price * $quantity,
+                    ]);
+
+                    $product->decrement('stock', $quantity);
+                }
             }
 
             // PENTING: jangan hapus item lain yang tidak dicentang.
@@ -293,7 +310,8 @@ class CheckoutController extends Controller
                 ->delete();
 
             return [
-                'nomor' => $orderNumber,
+                'nomor' => implode(', ', $createdOrderNumbers),
+                'jumlah_toko' => count($createdOrderNumbers),
                 'penerima' => $data,
                 'produk' => $keranjang,
                 'total' => $total,

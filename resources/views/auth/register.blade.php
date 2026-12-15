@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Daftar Akun Baru | TaniMart</title>
 <link rel="icon" href="{{ asset('favicon.svg') }}" type="image/svg+xml">
-<meta name="description" content="TaniMart � Marketplace pertanian modern. Temukan bibit, pupuk, alat berkebun, dan konsultasi AI untuk petani Indonesia.">
+<meta name="description" content="TaniMart — Marketplace pertanian modern. Temukan bibit, pupuk, alat berkebun, dan konsultasi AI untuk petani Indonesia.">
 <meta name="theme-color" content="#34754a">
     <link rel="stylesheet" href="{{ asset('css/tanimart.css') }}">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
@@ -256,12 +256,13 @@
             color: #24583b;
         }
     </style>
+    @include('partials.interactions')
 </head>
 <body>
 
-    <div class="auth-container">
+    <div class="auth-container" role="main" id="tm-main-content" tabindex="-1">
         <div class="auth-card">
-            
+
             <div class="auth-header">
                 <a href="/" class="auth-logo">🌱 TaniMart</a>
                 <h1 class="auth-title">Daftar Akun Baru</h1>
@@ -278,28 +279,9 @@
             <form action="{{ url('/register') }}" method="POST">
                 @csrf
 
-                {{-- Pilih Peran / Role --}}
-                <div class="form-group">
-                    <label class="form-label">Daftar Sebagai:</label>
-                    <div class="role-grid">
-                        <label class="role-option">
-                            <input type="radio" name="role" value="user" {{ old('role', 'user') === 'user' ? 'checked' : '' }}>
-                            <div class="role-box">
-                                <i class="fa-solid fa-seedling"></i>
-                                <span>Pengguna / Pembeli</span>
-                                <small>Belanja produk tani</small>
-                            </div>
-                        </label>
-
-                        <label class="role-option">
-                            <input type="radio" name="role" value="admin" {{ old('role') === 'admin' ? 'checked' : '' }}>
-                            <div class="role-box">
-                                <i class="fa-solid fa-shield-halved"></i>
-                                <span>Administrator</span>
-                                <small>Kelola toko & data</small>
-                            </div>
-                        </label>
-                    </div>
+                <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 12px; padding: 0.75rem 1rem; margin-bottom: 1.25rem; font-size: 0.85rem; color: #166534; display: flex; align-items: center; gap: 8px;">
+                    <i class="fa-solid fa-seedling"></i>
+                    <span>Dengan mendaftar, kamu bisa langsung <strong>berbelanja</strong> dan mengajukan <strong>verifikasi penjual</strong> untuk mulai berjualan.</span>
                 </div>
 
                 {{-- Nama Lengkap --}}
@@ -307,14 +289,14 @@
                     <label class="form-label" for="name">Nama Lengkap</label>
                     <div class="input-wrapper">
                         <i class="fa-regular fa-user input-icon"></i>
-                        <input 
-                            type="text" 
-                            name="name" 
-                            id="name" 
-                            class="form-control" 
-                            placeholder="Contoh: Budi Santoso" 
-                            value="{{ old('name') }}" 
-                            required 
+                        <input
+                            type="text"
+                            name="name" autocomplete="name"
+                            id="name"
+                            class="form-control"
+                            placeholder="Contoh: Budi Santoso"
+                            value="{{ old('name') }}"
+                            required
                             autofocus
                         >
                     </div>
@@ -325,13 +307,13 @@
                     <label class="form-label" for="email">Alamat Email</label>
                     <div class="input-wrapper">
                         <i class="fa-regular fa-envelope input-icon"></i>
-                        <input 
-                            type="email" 
-                            name="email" 
-                            id="email" 
-                            class="form-control" 
-                            placeholder="nama@email.com" 
-                            value="{{ old('email') }}" 
+                        <input
+                            type="email"
+                            name="email" autocomplete="email"
+                            id="email"
+                            class="form-control"
+                            placeholder="nama@email.com"
+                            value="{{ old('email') }}"
                             required
                         >
                     </div>
@@ -342,12 +324,12 @@
                     <label class="form-label" for="phone">Nomor Telepon / WhatsApp (Opsional)</label>
                     <div class="input-wrapper">
                         <i class="fa-solid fa-phone input-icon"></i>
-                        <input 
-                            type="tel" 
-                            name="phone" 
-                            id="phone" 
-                            class="form-control" 
-                            placeholder="Contoh: 081234567890" 
+                        <input
+                            type="tel"
+                            name="phone" autocomplete="tel"
+                            id="phone"
+                            class="form-control"
+                            placeholder="Contoh: 081234567890"
                             value="{{ old('phone') }}"
                         >
                     </div>
@@ -358,15 +340,15 @@
                     <label class="form-label" for="password">Kata Sandi</label>
                     <div class="input-wrapper">
                         <i class="fa-solid fa-lock input-icon"></i>
-                        <input 
-                            type="password" 
-                            name="password" 
-                            id="password" 
-                            class="form-control" 
-                            placeholder="Minimal 6 karakter" 
+                        <input
+                            type="password"
+                            name="password" autocomplete="new-password"
+                            id="password"
+                            class="form-control"
+                            placeholder="Minimal 6 karakter"
                             required
                         >
-                        <button type="button" class="password-toggle" onclick="togglePassword('password', this)" title="Lihat password">
+                        <button type="button" class="password-toggle" onclick="togglePassword('password', this)" title="Tampilkan kata sandi" aria-label="Tampilkan kata sandi" aria-pressed="false">
                             <i class="fa-regular fa-eye"></i>
                         </button>
                     </div>
@@ -377,25 +359,27 @@
                     <label class="form-label" for="password_confirmation">Konfirmasi Kata Sandi</label>
                     <div class="input-wrapper">
                         <i class="fa-solid fa-shield-check input-icon"></i>
-                        <input 
-                            type="password" 
-                            name="password_confirmation" 
-                            id="password_confirmation" 
-                            class="form-control" 
-                            placeholder="Ulangi kata sandi" 
+                        <input
+                            type="password"
+                            name="password_confirmation" autocomplete="new-password"
+                            id="password_confirmation"
+                            class="form-control"
+                            placeholder="Ulangi kata sandi"
                             required
                         >
-                        <button type="button" class="password-toggle" onclick="togglePassword('password_confirmation', this)" title="Lihat password">
+                        <button type="button" class="password-toggle" onclick="togglePassword('password_confirmation', this)" title="Tampilkan kata sandi" aria-label="Tampilkan kata sandi" aria-pressed="false">
                             <i class="fa-regular fa-eye"></i>
                         </button>
                     </div>
                 </div>
 
-                <button type="submit" class="btn-submit">
+                @include('auth.refund-fields', ['refundUser' => null])
+<button type="submit" class="btn-submit">
                     <span>Daftar Akun Sekarang</span>
                     <i class="fa-solid fa-arrow-right"></i>
                 </button>
-            </form>
+
+</form>
 
             <div class="auth-footer">
                 Sudah punya akun? <a href="{{ route('login') }}">Masuk di sini</a>
@@ -412,6 +396,10 @@
         function togglePassword(inputId, btn) {
             const input = document.getElementById(inputId);
             const icon = btn.querySelector('i');
+            const showing = input.type === 'password';
+            btn.setAttribute('aria-pressed', String(showing));
+            btn.setAttribute('aria-label', showing ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi');
+            btn.title = showing ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi';
             if (input.type === 'password') {
                 input.type = 'text';
                 icon.classList.remove('fa-eye');
